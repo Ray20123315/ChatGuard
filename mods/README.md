@@ -1,4 +1,4 @@
-# ChatGuard native Mod adapters — v0.3.0-dev
+# ChatGuard native Mod adapters — v0.3.1-dev
 
 Three server-side development targets. Each builds its own JAR; do not install the Bukkit JAR on a mod loader.
 
@@ -37,3 +37,13 @@ From repository root (use the corresponding Java runtime and Gradle):
 - gradle -p mods/forge-1.21.11 clean check jarJar
 
 The workflow builds all three, runs the existing core/JDBC tests and uploads version-specific development JARs only when the jobs succeed. Building is not a server smoke test.
+
+## Dedicated-server validation
+
+The runtime checks that the required chat mixin actually adds its marker interface before ChatGuard starts. A missing hook aborts startup instead of silently allowing unmoderated public chat.
+
+The smoke harness launches the packaged distribution with the pinned official loader, a fresh temporary flat world, localhost binding, no production credentials and no real AI requests. It checks actual startup, the required hook, SQLite integrity and tables, Web API authentication, /cg registration, and orderly shutdown. It does not verify player chat or GUI interaction; those still require client integration tests.
+
+Run the harness unit tests with `python3 mods/tools/smoke_server.py --self-test`. Archive-only validation is `python3 mods/tools/smoke_server.py --target fabric-1.21 --jar PATH --verify-only`.
+
+Before running Minecraft, review the [Minecraft EULA](https://www.minecraft.net/en-us/eula). CI does not accept it automatically. If the repository owner explicitly agrees to use Minecraft for these isolated tests, set the Actions repository variable `CHATGUARD_ACCEPT_MINECRAFT_EULA` to `true` and run the build workflow again. For a local test, explicitly set that same environment variable to `true` and invoke the harness without `--verify-only`. This creates an EULA file only in the temporary test directory; it does not modify or access any existing server. Without consent the boot test is skipped in CI and local execution refuses to start. Do not interpret a skipped smoke test as passing.

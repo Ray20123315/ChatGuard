@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "chatguard",
-  "version": "0.3.0-dev",
+  "version": "0.3.1-dev",
   "name": "AIChatGuard",
   "environment": "server",
   "entrypoints": {

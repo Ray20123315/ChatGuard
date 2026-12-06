@@ -41,6 +41,8 @@ jobs:
           gradle-version: ${{ matrix.gradle }}
       - name: Compile and test
         run: gradle --no-daemon -p mods/${{ matrix.target }} ${{ matrix.tasks }}
+      - name: Test smoke-test harness
+        run: python3 mods/tools/smoke_server.py --self-test
       - name: Verify installable archive
         run: |
           python3 - <<'PY'
@@ -64,6 +66,20 @@ jobs:
           (out/p.name).write_bytes(p.read_bytes())
           print('Verified:',p.name)
           PY
+      - name: Validate loader metadata and required mixin
+        run: python3 mods/tools/smoke_server.py --target '${{ matrix.target }}' --jar mod-artifacts/*.jar --verify-only
+      - name: Isolated dedicated-server smoke test (explicit EULA opt-in)
+        if: vars.CHATGUARD_ACCEPT_MINECRAFT_EULA == 'true'
+        env:
+          CHATGUARD_ACCEPT_MINECRAFT_EULA: 'true'
+        run: python3 mods/tools/smoke_server.py --target '${{ matrix.target }}' --jar mod-artifacts/*.jar --log smoke-server.log
+      - name: Preserve server smoke logs
+        if: always() && vars.CHATGUARD_ACCEPT_MINECRAFT_EULA == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatGuard-smoke-${{ matrix.target }}
+          path: smoke-server.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: AIChatGuard-${{ matrix.target }}-dev

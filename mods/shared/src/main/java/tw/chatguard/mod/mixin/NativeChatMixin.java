@@ -11,10 +11,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import tw.chatguard.NativeGuard;
+import tw.chatguard.mod.NativeChatHook;
 
 /** Retains the original signed/filtered message and invokes its original continuation once. */
 @Mixin(ServerGamePacketListenerImpl.class)
-abstract class NativeChatMixin {
+abstract class NativeChatMixin implements NativeChatHook {
     @Shadow public ServerPlayer player;
     @Shadow private void broadcastChatMessage(PlayerChatMessage message){throw new AssertionError();}
     @Unique private PlayerChatMessage chatguard$approved;

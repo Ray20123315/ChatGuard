@@ -17,6 +17,8 @@ import java.util.function.Consumer;
 import java.util.logging.Logger;
 import tw.chatguard.core.*;
 import tw.chatguard.mod.NativeMenu;
+import tw.chatguard.mod.NativeChatHook;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import tw.chatguard.mod.ClickText;
 import static tw.chatguard.core.Policy.*;
 
@@ -42,6 +44,8 @@ public final class NativeGuard implements AutoCloseable {
 
     public static void start(MinecraftServer server,Path dir){
         if(instance!=null)throw new IllegalStateException("ChatGuard runtime already started");
+        if(!NativeChatHook.class.isAssignableFrom(ServerGamePacketListenerImpl.class))
+            throw new IllegalStateException("ChatGuard chat interception mixin is absent; refusing unprotected startup");
         try{instance=new NativeGuard(server,dir);LOG.info("ChatGuard native adapter started in "+instance.cfg.mode);}
         catch(Exception e){throw new IllegalStateException("ChatGuard startup failed; check config and SQLite runtime",e);}
     }
