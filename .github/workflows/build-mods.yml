@@ -1,0 +1,71 @@
+name: Build and verify native Mod targets
+on:
+  push:
+    branches: ['dev/mod-loaders', main]
+  pull_request:
+    paths: ['mods/**', 'src/main/java/tw/chatguard/**', 'src/test/**', '.github/workflows/build-mods.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-mods-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: fabric-1.21
+            java: '21'
+            gradle: '8.8'
+            tasks: 'clean check build'
+          - target: fabric-26.2
+            java: '25'
+            gradle: '9.5.1'
+            tasks: 'clean check build'
+          - target: forge-1.21.11
+            java: '21'
+            gradle: '9.5.1'
+            tasks: 'clean check jarJar'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ matrix.gradle }}
+      - name: Compile and test
+        run: gradle --no-daemon -p mods/${{ matrix.target }} ${{ matrix.tasks }}
+      - name: Verify installable archive
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          target='${{ matrix.target }}'
+          # Version suffix is -dev; retain the actual versioned production JAR.
+          jars=[p for p in Path('mods',target,'build/libs').glob('AIChatGuard-*.jar') if not any(p.stem.endswith(s) for s in ('-slim','-sources','-javadoc','-thin','-dev-dev'))]
+          assert len(jars)==1, jars
+          p=jars[0]
+          with zipfile.ZipFile(p) as z:
+              names=z.namelist()
+              assert 'tw/chatguard/NativeGuard.class' in names
+              assert 'tw/chatguard/core/Store.class' in names
+              assert 'chatguard.mixins.json' in names
+              assert 'chatguard-native.properties' in names
+              assert ('fabric.mod.json' if target.startswith('fabric') else 'META-INF/mods.toml') in names
+              assert any('sqlite-jdbc' in n and n.endswith('.jar') for n in names), 'missing SQLite jar-in-jar'
+              assert z.testzip() is None
+          out=Path('mod-artifacts');out.mkdir(exist_ok=True)
+          (out/p.name).write_bytes(p.read_bytes())
+          print('Verified:',p.name)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AIChatGuard-${{ matrix.target }}-dev
+          path: mod-artifacts/*.jar
+          if-no-files-found: error
