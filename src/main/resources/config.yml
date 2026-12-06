@@ -1,0 +1,80 @@
+# 安全上線：先 OBSERVE，測試完成後 PROTECT，再 ENFORCE。
+# OBSERVE 僅記錄 AI 判斷；PROTECT 攔截/積分不自動禁言；ENFORCE 啟用禁言。
+# 首次發言條款與安全模組獨立運作。
+mode: OBSERVE
+terms-version: '1'
+terms:
+  - '禁止現實政治、色情、侮辱、挑釁、引戰、歧視、恐嚇及公開他人個資。'
+  - '禁止洗頻、廣告、惡意破壞伺服器及製作卡服設施。'
+  - '聊天可能交由第三方 AI 審查；伺服器保存必要紀錄供管理及申訴。'
+  - '違規可能被攔截、警告、禁言；經確認的攻擊可能被封鎖。'
+  - '危害設施可能被隔離及修復；玩家可檢舉及申訴。'
+  - '不同意者仍可查看規則及使用申訴，但不能發言。'
+moderation:
+  total-timeout-ms: 4500
+  max-concurrent: 8
+  max-message-length: 512
+  min-chat-interval-ms: 700
+  # 只加入已人工驗證、明確違規的正則；本地規則命中先攔截，不加分。
+  local-deny-patterns: []
+  primary:
+    type: OPENAI_COMPATIBLE
+    endpoint: '' # 完整 HTTPS API endpoint，不自動拼接 path
+    model: ''
+    key-env: AI_CHATGUARD_PRIMARY_KEY
+    input-usd-per-million: 0.0
+    output-usd-per-million: 0.0
+    output-limit-field: max_completion_tokens # OPENAI_COMPATIBLE: max_tokens / max_completion_tokens / none
+    max-output-tokens: 128
+    extra-auth-header: '' # optional provider-required additional authentication header
+    extra-auth-env: '' # environment variable; value is the exact header value
+  review:
+    type: OPENAI_COMPATIBLE
+    endpoint: ''
+    model: ''
+    key-env: AI_CHATGUARD_REVIEW_KEY
+    input-usd-per-million: 0.0
+    output-usd-per-million: 0.0
+    output-limit-field: max_completion_tokens # OPENAI_COMPATIBLE: max_tokens / max_completion_tokens / none
+    max-output-tokens: 128
+    extra-auth-header: '' # optional provider-required additional authentication header
+    extra-auth-env: '' # environment variable; value is the exact header value
+  # 限額採 Asia/Taipei 日曆日；重啟後由資料庫恢復。
+  daily-request-limit: 5000
+points:
+  POLITICS: 1
+  SPAM: 1
+  INSULT: 2
+  PROVOCATION: 2
+  FLAMEBAIT: 2
+  SEXUAL: 3
+  DISCRIMINATION: 3
+  THREAT: 5
+  DOXXING: 5
+punishments:
+  # 累積分數 -> 禁言分鐘。重疊以最晚到期為準，不相加。
+  '3': 5
+  '5': 30
+  '8': 120
+  '12': 1440
+  '16': 10080
+retention:
+  chat-days: 7
+  case-days: 30
+  security-days: 90
+web:
+  enabled: false
+  port: 8765
+  token-env: AI_CHATGUARD_WEB_TOKEN
+security:
+  # 先觀察並核對閾值，啟用後本地限流和隔離。
+  enforce: false
+  command-per-10s: 30
+  block-actions-per-10s: 120
+  redstone-per-chunk-per-second: 600
+  spawn-per-chunk-per-second: 100
+  explosion-block-limit: 300
+  quarantine-seconds: 120
+  max-tracked-chunks: 4096
+  # spawn-radius-chunks 內禁止自動隔離；不自動刪除地圖。
+  spawn-radius-chunks: 4

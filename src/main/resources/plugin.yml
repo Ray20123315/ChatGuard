@@ -1,0 +1,14 @@
+name: AIChatGuard
+version: '${pluginVersion}'
+main: tw.chatguard.ChatGuard
+api-version: '${mcVersion}'
+description: Chat moderation and conservative local server protection
+commands:
+  chatguard:
+    description: 聊天管理中心
+    aliases: [cg]
+    usage: /chatguard
+permissions:
+  chatguard.admin:
+    description: 管理審查案件及安全事件
+    default: op

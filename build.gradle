@@ -1,0 +1,55 @@
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.2.2'
+}
+group = 'tw.chatguard'
+version = '0.2.0-dev'
+def targetMc = providers.gradleProperty('mcVersion').getOrElse('1.21.11')
+def targets = ['1.21.11': [api: '1.21.11-R0.1-SNAPSHOT', jdk: 21], '26.3': [api: '26.3.build.272-stable', jdk: 25]]
+if (!targets.containsKey(targetMc)) throw new GradleException('Unsupported mcVersion: ' + targetMc)
+def target = targets[targetMc]
+base { archivesName = "AIChatGuard-${targetMc}" }
+processResources {
+    inputs.property 'targetMc', targetMc
+    inputs.property 'pluginVersion', project.version.toString()
+    filesMatching('plugin.yml') { expand(mcVersion: targetMc, pluginVersion: project.version.toString()) }
+}
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+}
+dependencies {
+    compileOnly "io.papermc.paper:paper-api:${target.api}"
+    implementation('org.xerial:sqlite-jdbc:3.49.1.0') { exclude group: 'org.slf4j', module: 'slf4j-api' }
+    implementation 'com.google.code.gson:gson:2.12.1'
+    compileOnly 'org.slf4j:slf4j-api:2.0.17'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.17'
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(target.jdk) } }
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.release = target.jdk }
+shadowJar {
+    archiveClassifier.set('')
+    mergeServiceFiles()
+    relocate 'com.google.gson', 'tw.chatguard.lib.gson'
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+}
+jar { archiveClassifier.set('thin') }
+assemble.dependsOn shadowJar
+tasks.register('coreTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'tw.chatguard.core.CoreTest'
+}
+check.dependsOn coreTest
+
+tasks.register('storeTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'tw.chatguard.core.StoreTest'
+}
+check.dependsOn storeTest
+// These two standalone test mains are the test suite, not JUnit discovery.
+tasks.named('test') { enabled = false }
+tasks.withType(JavaExec).configureEach {
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(target.jdk) }
+}

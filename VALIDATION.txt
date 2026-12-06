@@ -1,0 +1,6 @@
+AIChatGuard 0.2.0-dev — compatibility build configuration
+PASS: Java 21 local core test, 45 assertions
+PASS: Java syntax parse, 14 source files (not a Paper API compile)
+PASS: SQLite schema 18 statements; 41 SQL queries and dynamic case queries (not JDBC)
+PASS: config.yml, plugin.yml and build.yml YAML syntax
+NOT RUN: Java 25, Gradle dependency resolution, Paper/Purpur API compile, StoreTest JDBC, server startup, AI APIs, Web runtime, full chunk recovery.
