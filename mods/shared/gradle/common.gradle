@@ -6,11 +6,12 @@ sourceSets {
         java {
             srcDir repoRoot.toPath().resolve('src/main/java').toFile()
             srcDir '../shared/src/main/java'
-            include 'tw/chatguard/core/**', 'tw/chatguard/AiClient.java', 'tw/chatguard/NativeGuard.java', 'tw/chatguard/NativeSettings.java', 'tw/chatguard/mod/**'
+            include 'tw/chatguard/core/**', 'tw/chatguard/AiClient.java', 'tw/chatguard/NativeGuard.java', 'tw/chatguard/NativeSettings.java', 'tw/chatguard/WebPanel.java', 'tw/chatguard/mod/**'
         }
     }
     test {
         java.srcDir repoRoot.toPath().resolve('src/test/java').toFile()
+        java.srcDir '../shared/src/test/java'
     }
 }
 tasks.named('processResources') {
@@ -32,4 +33,9 @@ tasks.register('storeTest', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'tw.chatguard.core.StoreTest'
 }
-tasks.named('check') { dependsOn coreTest, storeTest }
+tasks.register('nativeSettingsTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'tw.chatguard.NativeSettingsTest'
+}
+tasks.named('check') { dependsOn coreTest, storeTest, nativeSettingsTest }

@@ -44,7 +44,7 @@ public final class ChatGuard extends JavaPlugin implements Listener {
             running=true;Bukkit.getPluginManager().registerEvents(this,this);Bukkit.getPluginManager().registerEvents(menus,this);Bukkit.getPluginManager().registerEvents(security,this);
             Objects.requireNonNull(getCommand("chatguard")).setExecutor(menus);Objects.requireNonNull(getCommand("chatguard")).setTabCompleter(menus);
             Bukkit.getScheduler().runTaskTimer(this,()->work(()->store.cleanup(System.currentTimeMillis(),settings.chatDays,settings.caseDays,settings.securityDays)),20L,20L*60*30);
-            if(getConfig().getBoolean("web.enabled")){try{web=new WebPanel(this);web.start();}catch(Exception ex){if(web!=null)web.close();web=null;getLogger().warning("Optional Web dashboard unavailable; check local port and token.");}}
+            if(getConfig().getBoolean("web.enabled")){try{web=new WebPanel(store,Settings.range(getConfig(),"web.port",8765,1024,65535),getConfig().getString("web.token-env","AI_CHATGUARD_WEB_TOKEN"),getLogger()::info);web.start();}catch(Exception ex){if(web!=null)web.close();web=null;getLogger().warning("Optional Web dashboard unavailable; check local port and token.");}}
             getLogger().info("Started in "+settings.mode+"; primary configured="+settings.primary.configured()+", review configured="+settings.review.configured()+". Destructive world repair is disabled in this build.");
         }catch(Exception e){getLogger().severe("Startup failed: "+e.getClass().getSimpleName()+": check configuration/dependencies; plugin disabled.");Bukkit.getPluginManager().disablePlugin(this);}
     }

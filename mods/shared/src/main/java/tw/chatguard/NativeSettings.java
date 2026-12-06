@@ -22,7 +22,10 @@ final class NativeSettings {
     final Map<Category,Integer> points;
     final NavigableMap<Integer,Integer> thresholds;
     final int timeout, concurrent, maxLength, minInterval, dailyCap, chatDays, caseDays, securityDays, breaks;
-    final boolean securityEnforce;
+    final boolean securityEnforce,webEnabled;
+    final int webPort;
+    final String webTokenEnv;
+    final List<String> local;
     final AiClient.Provider primary, review;
 
     NativeSettings(Path path) throws IOException {
@@ -38,6 +41,15 @@ final class NativeSettings {
         dailyCap=n("api.daily-request-limit",5000,1,1000000);
         chatDays=n("retention.chat-days",7,1,90);caseDays=n("retention.case-days",30,21,365);securityDays=n("retention.security-days",90,7,365);
         securityEnforce=Boolean.parseBoolean(s("security.enforce","false"));breaks=n("security.breaks-per-10s",120,10,10000);
+        webEnabled=Boolean.parseBoolean(s("web.enabled","false"));webPort=n("web.port",8765,1024,65535);
+        webTokenEnv=s("web.token-env","AI_CHATGUARD_WEB_TOKEN");
+        List<String> words=new ArrayList<>();
+        for(String key:p.stringPropertyNames())if(key.startsWith("local-deny.")){
+            String value=normalize(s(key,""));if(value.isBlank()||value.length()>256)throw new IllegalArgumentException("invalid local deny literal");
+            words.add(value);
+        }
+        if(words.size()>128)throw new IllegalArgumentException("too many local deny rules");
+        local=List.copyOf(words);
         EnumMap<Category,Integer> m=new EnumMap<>(Category.class);
         for(Category c:Category.values())m.put(c,n("points."+c.name(),switch(c){case POLITICS,SPAM->1;case INSULT,PROVOCATION,FLAMEBAIT->2;case SEXUAL,DISCRIMINATION->3;case THREAT,DOXXING->5;},1,20));
         points=Map.copyOf(m);TreeMap<Integer,Integer> t=new TreeMap<>();
@@ -52,6 +64,8 @@ final class NativeSettings {
         if(mode!=Mode.OBSERVE&&!primary.model().isBlank()&&primary.model().equalsIgnoreCase(review.model()))
             throw new IllegalArgumentException("strict review requires a distinct model");
     }
+    private static String normalize(String value){return java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);}
+    boolean localDenied(String text){String n=normalize(text);return local.stream().anyMatch(n::contains);}
     private String s(String k,String d){return p.getProperty(k,d).trim();}
     private int n(String k,int d,int lo,int hi){int v=Integer.parseInt(s(k,Integer.toString(d)));if(v<lo||v>hi)throw new IllegalArgumentException("out of range: "+k);return v;}
     private AiClient.Provider provider(String k){return new AiClient.Provider(s(k+".type","OPENAI_COMPATIBLE"),s(k+".endpoint",""),s(k+".model",""),s(k+".key-env",""),Double.parseDouble(s(k+".input-usd-per-million","0")),Double.parseDouble(s(k+".output-usd-per-million","0")),s(k+".output-limit-field","max_completion_tokens"),n(k+".max-output-tokens",128,32,2048),s(k+".extra-auth-header",""),s(k+".extra-auth-env",""));}

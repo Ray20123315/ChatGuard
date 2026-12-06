@@ -34,7 +34,9 @@ public final class NativeGuard implements AutoCloseable {
     private final ThreadPoolExecutor workers;
     private final ScheduledExecutorService cleanup;
     private final Semaphore capacity;
-    private final Set<UUID> pending=ConcurrentHashMap.newKeySet();
+    private final Set<UUID> pending=ConcurrentHashMap.newKeySet(),banned=ConcurrentHashMap.newKeySet();
+    private final Object banMutationLock=new Object();
+    private WebPanel web;
     private final WindowLimiter<UUID> chatRate=new WindowLimiter<>(10000),noticeRate=new WindowLimiter<>(10000),commands=new WindowLimiter<>(10000),breakRate=new WindowLimiter<>(10000),incidentRate=new WindowLimiter<>(10000);
     private volatile boolean running=true;
 
@@ -51,11 +53,12 @@ public final class NativeGuard implements AutoCloseable {
         prompt=Files.readString(dir.resolve("moderation.txt"));reviewPrompt=Files.readString(dir.resolve("review.txt"));
         if(prompt.isBlank()||reviewPrompt.isBlank()||prompt.length()>16000||reviewPrompt.length()>16000)throw new IllegalArgumentException("invalid prompts");
         policy=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest((prompt+"\n"+reviewPrompt+"\n"+cfg.primary.model()+"\n"+cfg.review.model()).getBytes(StandardCharsets.UTF_8)));
-        Class.forName("org.sqlite.JDBC");store=new Store(dir.resolve("moderation.db"));
+        Class.forName("org.sqlite.JDBC");store=new Store(dir.resolve("moderation.db"));banned.addAll(store.bannedPlayers());
         ai=new AiClient(store,cfg.dailyCap);capacity=new Semaphore(cfg.concurrent,true);
         workers=new ThreadPoolExecutor(cfg.concurrent+2,cfg.concurrent+2,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(128),r->{Thread t=new Thread(r,"ChatGuard-native-worker");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
         cleanup=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"ChatGuard-retention");t.setDaemon(true);return t;});
         cleanup.scheduleWithFixedDelay(()->submit(()->store.cleanup(System.currentTimeMillis(),cfg.chatDays,cfg.caseDays,cfg.securityDays)),0,30,TimeUnit.MINUTES);
+        if(cfg.webEnabled){try{web=new WebPanel(store,cfg.webPort,cfg.webTokenEnv,LOG::info);web.start();}catch(Exception e){if(web!=null)web.close();web=null;LOG.warning("Optional loopback dashboard unavailable");}}
     }
     private static void copy(Path dir,String file)throws Exception{
         Path path=dir.resolve(file);if(Files.exists(path))return;
@@ -79,12 +82,13 @@ public final class NativeGuard implements AutoCloseable {
     public static List<String> termsLines(){return NativeSettings.TERMS;}
     public static void joined(ServerPlayer p){
         NativeGuard g=instance;if(g==null)return;
-        tell(p,"聊天可能接受第三方 AI 審查；/cg 開啟管理中心。");
         String id=p.getUUID().toString();
-        if(!g.submit(()->{
-            if(g.store.banned(id))g.main(p,()->p.connection.disconnect(Component.literal("ChatGuard：安全封鎖中，請聯絡管理員。")));
-            g.store.audit(System.currentTimeMillis(),id,"JOIN","","");
-        }))g.notice(p,"安全檢查忙碌，請稍後重新登入。");
+        if(g.banned.contains(p.getUUID())){
+            p.connection.disconnect(Component.literal("ChatGuard：安全封鎖中，請聯絡管理員。"));
+            g.submit(()->g.store.audit(System.currentTimeMillis(),id,"JOIN_DENIED","",""));return;
+        }
+        tell(p,"聊天可能接受第三方 AI 審查；/cg 開啟管理中心。");
+        if(!g.submit(()->g.store.audit(System.currentTimeMillis(),id,"JOIN","","")))LOG.warning("Join audit queue full");
     }
     public static void left(ServerPlayer p){
         NativeGuard g=instance;if(g!=null){String id=p.getUUID().toString();g.submit(()->g.store.audit(System.currentTimeMillis(),id,"QUIT","",""));}
@@ -100,6 +104,7 @@ public final class NativeGuard implements AutoCloseable {
         // Preserve the original object (signature, filter mask and decorators). No raw system rebroadcast.
         String text=original.decoratedContent().getString(),signed=original.signedContent();
         if(!running||!live(p))return;
+        if(banned.contains(uid)){p.connection.disconnect(Component.literal("ChatGuard：安全封鎖中"));return;}
         long now=System.currentTimeMillis(),arrival=System.nanoTime();
         if(text.length()>cfg.maxLength||signed.length()>cfg.maxLength){notice(p,"訊息過長。");return;}
         if(chatRate.hit(uid,now,cfg.minInterval,1)!=WindowLimiter.Result.ALLOW){notice(p,"發言過快。");return;}
@@ -115,17 +120,22 @@ public final class NativeGuard implements AutoCloseable {
                 // Audit both variants when a different decorator could conceal the signed text.
                 String modelText=text.equals(signed)?text:"原始簽章文字：\n"+signed+"\n顯示文字：\n"+text;
                 long deadline=arrival+TimeUnit.MILLISECONDS.toNanos(cfg.timeout);
-                Decision first=ai.classify(cfg.primary,prompt,modelText,arrival+TimeUnit.MILLISECONDS.toNanos(cfg.timeout*2L/3));
-                Decision second=(first.verdict()==Verdict.BLOCK||first.verdict()==Verdict.REVIEW)?ai.classify(cfg.review,reviewPrompt,modelText,deadline):null;
-                Outcome out=Policy.decide(cfg.mode,first,second);
-                String initial=cfg.primary.model()+" / "+first;
-                String reviewed=second==null?"NOT_RUN":cfg.review.model()+" / "+second;
+                Outcome out;String initial,reviewed;
+                if(cfg.localDenied(text)||cfg.localDenied(signed)){
+                    out=new Outcome(cfg.mode==Mode.OBSERVE,false,false,cfg.mode==Mode.OBSERVE?"OBSERVED_LOCAL":"LOCAL_BLOCK",null);
+                    initial="LOCAL_LITERAL";reviewed="NOT_RUN";
+                }else{
+                    Decision first=ai.classify(cfg.primary,prompt,modelText,arrival+TimeUnit.MILLISECONDS.toNanos(cfg.timeout*2L/3));
+                    Decision second=(first.verdict()==Verdict.BLOCK||first.verdict()==Verdict.REVIEW)?ai.classify(cfg.review,reviewPrompt,modelText,deadline):null;
+                    out=Policy.decide(cfg.mode,first,second);initial=cfg.primary.model()+" / "+first;
+                    reviewed=second==null?"NOT_RUN":cfg.review.model()+" / "+second;
+                }
                 Store.Message m=new Store.Message(UUID.randomUUID().toString(),id,name,text,out.status(),out.category()==null?null:out.category().name(),now,Set.of(),initial,reviewed,policy);
                 if(out.broadcast()){
                     // Keep the pending slot until the native continuation has actually run or been discarded.
                     server.execute(()->{
                         try{
-                            if(!live(p)||System.nanoTime()-arrival>TimeUnit.SECONDS.toNanos(15))return;
+                            if(!live(p)||banned.contains(uid)||System.nanoTime()-arrival>TimeUnit.SECONDS.toNanos(15))return;
                             Set<String> recipients=new HashSet<>();
                             Delivery old=DELIVERY.get();DELIVERY.set(new Delivery(text,uid,recipients));
                             try{nativeBroadcast.run();}
@@ -143,7 +153,7 @@ public final class NativeGuard implements AutoCloseable {
                         p.sendSystemMessage(ClickText.run("[回報誤判／申訴]","/cg appeal "+cid));});
                 }else{
                     long cid=store.hold(m,System.currentTimeMillis());
-                    main(p,()->{tell(p,"審查未確認或服務不可用；未送出、未計分。案件 #"+cid);
+                    main(p,()->{tell(p,(out.status().equals("LOCAL_BLOCK")?"命中本地規則":"審查未確認或服務不可用")+"；未送出、未計分。案件 #"+cid);
                         p.sendSystemMessage(ClickText.run("[回報誤判／申訴]","/cg appeal "+cid));});
                 }
             }catch(Exception e){notice(p,"審查或儲存失敗；訊息未送出。");LOG.warning("Moderation failed: "+e.getClass().getSimpleName());}
@@ -161,7 +171,7 @@ public final class NativeGuard implements AutoCloseable {
     /** Local block-break burst detector; never attributes redstone/TPS to the nearest player. */
     public static boolean allowBreak(ServerPlayer p,String location){
         NativeGuard g=instance;if(g==null)return true;
-        UUID id=p.getUUID();long now=System.currentTimeMillis();
+        UUID id=p.getUUID();if(g.banned.contains(id))return false;long now=System.currentTimeMillis();
         if(g.breakRate.hit(id,now,10000,g.cfg.breaks)==WindowLimiter.Result.ALLOW)return true;
         if(g.incidentRate.hit(id,now,30000,1)==WindowLimiter.Result.ALLOW){
             g.submit(()->g.store.incident("BLOCK_BREAK_RATE",id.toString(),location,"Observed block-break burst; attribution is not proof of malicious intent",now));
@@ -201,8 +211,8 @@ public final class NativeGuard implements AutoCloseable {
                     case "resolve"->{requireAdmin(admin);need(a,4);if(!Set.of("uphold","revoke").contains(a[2]))throw new IllegalArgumentException("請輸入 uphold 或 revoke");store.resolve(Long.parseLong(a[1]),a[2].equals("uphold"),actor,a[3],cfg.points,cfg.mode,now);main(p,()->tell(p,"案件已裁決。"));}
                     case "stats"->{requireAdmin(admin);var s=store.stats(now);main(p,()->tell(p,"今日訊息 "+s.messages()+"、攔截 "+s.blocked()+"、未確認 "+s.uncertain()+"、待處理 "+s.pending()+"、API "+s.requests()+" 次、錯誤 "+s.errors()+" 次、估計費用 US$"+s.estimatedUsd()));}
                     case "incidents"->{requireAdmin(admin);var list=store.incidents();main(p,()->{for(var i:list)tell(p,"#"+i.id()+" "+i.type()+" "+i.subject()+" "+i.location()+" "+i.state());});}
-                    case "confirmattack"->{requireAdmin(admin);String[] b=raw.split(" ",3);need(b,3);String target=store.confirmAttack(Long.parseLong(b[1]),actor,b[2],now);main(p,()->{ServerPlayer victim=server.getPlayerList().getPlayer(UUID.fromString(target));if(victim!=null)victim.connection.disconnect(Component.literal("ChatGuard：管理員已確認安全事件"));tell(p,"已保存封鎖。");});}
-                    case "unban"->{requireAdmin(admin);String[] b=raw.split(" ",3);need(b,3);store.unban(UUID.fromString(b[1]).toString(),actor,b[2],now);main(p,()->tell(p,"已解除 ChatGuard 安全封鎖（若存在）。"));}
+                    case "confirmattack"->{requireAdmin(admin);String[] b=raw.split(" ",3);need(b,3);UUID targetId;synchronized(banMutationLock){targetId=UUID.fromString(store.confirmAttack(Long.parseLong(b[1]),actor,b[2],now));banned.add(targetId);}server.execute(()->{if(!running)return;ServerPlayer victim=server.getPlayerList().getPlayer(targetId);if(victim!=null&&banned.contains(targetId))victim.connection.disconnect(Component.literal("ChatGuard：管理員已確認安全事件"));if(live(p))tell(p,"已保存封鎖。");});}
+                    case "unban"->{requireAdmin(admin);String[] b=raw.split(" ",3);need(b,3);UUID target=UUID.fromString(b[1]);synchronized(banMutationLock){store.unban(target.toString(),actor,b[2],now);banned.remove(target);}main(p,()->tell(p,"已解除 ChatGuard 安全封鎖（若存在）。"));}
                     default->main(p,()->tell(p,"未知操作，請使用 /cg。"));
                 }
             }catch(IllegalArgumentException ex){main(p,()->tell(p,ex.getMessage()==null?"參數錯誤":ex.getMessage()));}
@@ -212,7 +222,7 @@ public final class NativeGuard implements AutoCloseable {
     private static void need(String[] a,int count){if(a.length!=count||Arrays.stream(a).anyMatch(String::isBlank))throw new IllegalArgumentException("參數不足或錯誤。");}
     private static void requireAdmin(boolean admin){if(!admin)throw new IllegalArgumentException("權限不足。");}
     @Override public void close(){
-        running=false;cleanup.shutdownNow();workers.shutdownNow();
+        running=false;if(web!=null)web.close();cleanup.shutdownNow();workers.shutdownNow();
         try{if(workers.awaitTermination(2,TimeUnit.SECONDS))store.close();else LOG.warning("Workers did not terminate; database close deferred to process exit");}
         catch(Exception e){LOG.warning("Shutdown incomplete: "+e.getClass().getSimpleName());}
         pending.clear();

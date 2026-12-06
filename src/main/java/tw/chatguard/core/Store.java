@@ -146,6 +146,13 @@ public final class Store implements AutoCloseable {
         return tx(()->{update("INSERT INTO incidents(type,subject,location,detail,at,state) VALUES(?,?,?,?,?,'OPEN')",type,subject,location,detail,now);long id=number("SELECT last_insert_rowid()");audit0(now,"SECURITY",type,Long.toString(id),location);return id;});
     }
     public synchronized List<Incident> incidents()throws SQLException{List<Incident> out=new ArrayList<>();try(Statement s=db.createStatement();ResultSet r=s.executeQuery("SELECT * FROM incidents ORDER BY id DESC LIMIT 45")){while(r.next())out.add(new Incident(r.getLong("id"),r.getString("type"),r.getString("subject"),r.getString("location"),r.getString("detail"),r.getLong("at"),r.getString("state")));}return out;}
+    public synchronized Set<UUID> bannedPlayers()throws SQLException {
+        Set<UUID> out=new HashSet<>();
+        try(Statement s=db.createStatement();ResultSet r=s.executeQuery("SELECT player FROM security_bans")){
+            while(r.next())out.add(UUID.fromString(r.getString(1)));
+        }
+        return Set.copyOf(out);
+    }
     public synchronized boolean banned(String player)throws SQLException {return number("SELECT count(*) FROM security_bans WHERE player=?",player)>0;}
     public synchronized String confirmAttack(long id,String admin,String reason,long now)throws SQLException {
         return tx(()->{String subject;try(PreparedStatement p=db.prepareStatement("SELECT subject FROM incidents WHERE id=? AND state='OPEN'")){bind(p,id);try(ResultSet r=p.executeQuery()){if(!r.next())throw new IllegalArgumentException("安全事件不存在或已結案");subject=r.getString(1);}}

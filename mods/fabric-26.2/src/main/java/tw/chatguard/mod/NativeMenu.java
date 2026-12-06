@@ -31,8 +31,8 @@ public final class NativeMenu {
     public static void terms(ServerPlayer p){
         Map<Integer,Entry> m=new LinkedHashMap<>();
         m.put(11,new Entry(Items.WRITTEN_BOOK,"閱讀完整條款 v"+NativeGuard.termsVersion(),"rules",NativeGuard.termsLines()));
-        m.put(13,new Entry(Items.LIME_DYE,"我已閱讀並同意","accept "+NativeGuard.termsVersion(),NativeGuard.termsLines()));
-        m.put(15,e(Items.RED_DYE,"不同意（關閉）","close"));
+        m.put(13,new Entry(Items.EMERALD,"我已閱讀並同意","accept "+NativeGuard.termsVersion(),NativeGuard.termsLines()));
+        m.put(15,e(Items.BARRIER,"不同意（關閉）","close"));
         open(p,"ChatGuard｜使用條款",m);
     }
     public static void admin(ServerPlayer p){

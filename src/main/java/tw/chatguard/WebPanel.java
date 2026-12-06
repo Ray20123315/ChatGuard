@@ -8,14 +8,16 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
+import tw.chatguard.core.Store;
 
 /** Optional authenticated read-only dashboard. Never binds a public interface. */
 final class WebPanel implements AutoCloseable {
-    private final ChatGuard g;private final Gson gson=new Gson();private HttpServer server;private ThreadPoolExecutor pool;private byte[] token;
-    WebPanel(ChatGuard g){this.g=g;}
+    private final Store store;private final int port;private final String tokenEnv;private final Consumer<String> log;private final Gson gson=new Gson();private HttpServer server;private ThreadPoolExecutor pool;private byte[] token;
+    WebPanel(Store store,int port,String tokenEnv,Consumer<String> log){this.store=Objects.requireNonNull(store);this.port=port;this.tokenEnv=tokenEnv;this.log=Objects.requireNonNull(log);}
     void start()throws IOException{
-        String secret=System.getenv(g.getConfig().getString("web.token-env","AI_CHATGUARD_WEB_TOKEN"));if(secret==null||secret.length()<32||secret.contains("\r")||secret.contains("\n"))throw new IllegalArgumentException("Web token must be at least 32 characters");token=("Bearer "+secret).getBytes(StandardCharsets.UTF_8);
-        int port=Settings.range(g.getConfig(),"web.port",8765,1024,65535);server=HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),port),16);pool=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(16),new ThreadPoolExecutor.AbortPolicy());server.setExecutor(pool);server.createContext("/",this::handle);server.start();g.getLogger().info("Optional read-only dashboard: http://127.0.0.1:"+port);
+        String secret=System.getenv(tokenEnv);if(secret==null||secret.length()<32||secret.contains("\r")||secret.contains("\n"))throw new IllegalArgumentException("Web token must be at least 32 characters");token=("Bearer "+secret).getBytes(StandardCharsets.UTF_8);
+        server=HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),port),16);pool=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(16),new ThreadPoolExecutor.AbortPolicy());server.setExecutor(pool);server.createContext("/",this::handle);server.start();log.accept("Optional read-only dashboard: http://127.0.0.1:"+port);
     }
     private void handle(HttpExchange x)throws IOException{
         try{
@@ -24,7 +26,7 @@ final class WebPanel implements AutoCloseable {
             if(!x.getRequestMethod().equals("GET")){respond(x,405,"text/plain","GET only");return;}
             String path=x.getRequestURI().getPath();if(path.equals("/")){respond(x,200,"text/html; charset=utf-8",HTML);return;}
             String authorization=x.getRequestHeaders().getFirst("Authorization");if(authorization==null||!MessageDigest.isEqual(token,authorization.getBytes(StandardCharsets.UTF_8))){respond(x,401,"text/plain","Unauthorized");return;}
-            Object body=switch(path){case "/api/stats"->g.store.stats(System.currentTimeMillis());case "/api/cases"->g.store.queue(0);case "/api/incidents"->g.store.incidents();default->null;};
+            Object body=switch(path){case "/api/stats"->store.stats(System.currentTimeMillis());case "/api/cases"->store.queue(0);case "/api/incidents"->store.incidents();default->null;};
             if(body==null){respond(x,404,"text/plain","Not found");return;}respond(x,200,"application/json; charset=utf-8",gson.toJson(body));
         }catch(Exception e){try{respond(x,503,"text/plain","Unavailable");}catch(IOException ignored){}}finally{x.close();}
     }

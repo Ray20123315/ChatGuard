@@ -24,9 +24,9 @@ public final class StoreTest {
             long report=s.report(b,m.id(),Category.INSULT,now+6);check(s.report(b,m.id(),Category.INSULT,now+7)==report,"report idempotent");s.resolve(report,true,"admin","manual evidence",points,Mode.ENFORCE,now+8);check(s.state(a,thresholds,now+9).points()==3,"confirmed report adds once");
             long hold=s.hold(msg(b,"UNAVAILABLE",Set.of(),now+9),now+9);long hAppeal=s.appeal(b,hold,now+10);s.resolve(hAppeal,false,"admin","API failure",points,Mode.ENFORCE,now+11);check(s.get(hold).state().equals("REVOKED")&&s.state(b,thresholds,now+12).points()==0,"hold appeal no penalty");
             check(s.reserveRequest(Policy.day(now),2)&&s.reserveRequest(Policy.day(now),2)&&!s.reserveRequest(Policy.day(now),2),"persistent quota");
-            long incident=s.incident("COMMAND_RATE",a,"w:1,1","admin evidence required",now);check(s.confirmAttack(incident,"admin","confirmed attack",now).equals(a)&&s.banned(a),"UUID denylist");
+            long incident=s.incident("COMMAND_RATE",a,"w:1,1","admin evidence required",now);check(s.confirmAttack(incident,"admin","confirmed attack",now).equals(a)&&s.banned(a)&&s.bannedPlayers().equals(Set.of(UUID.fromString(a))),"UUID denylist");
         }
-        try(Store s=new Store(db)){check(s.consented(a,"v1")&&s.banned(a)&&!s.reserveRequest(Policy.day(now),2),"restart persists state");check(s.unban(a,"admin","appeal accepted",now+20)&&!s.banned(a),"reversible security ban");}
+        try(Store s=new Store(db)){check(s.consented(a,"v1")&&s.banned(a)&&!s.reserveRequest(Policy.day(now),2),"restart persists state");check(s.unban(a,"admin","appeal accepted",now+20)&&!s.banned(a)&&s.bannedPlayers().isEmpty(),"reversible security ban");}
         try(var paths=Files.walk(tmp)){for(Path p:paths.sorted(Comparator.reverseOrder()).toList())Files.delete(p);}
         System.out.println("PASS: "+count+" SQLite JDBC assertions");
     }
