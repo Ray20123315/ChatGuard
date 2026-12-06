@@ -1,0 +1,29 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '7.0.29'
+    id 'net.minecraftforge.jarjar' version '0.2.3'
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+base { archivesName = 'AIChatGuard-forge-1.21.11' }
+minecraft {
+    mappings channel: 'official', version: '1.21.11'
+}
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+jarJar.register() { archiveClassifier = null }
+dependencies {
+    implementation minecraft.dependency('net.minecraftforge:forge:1.21.11-61.2.4')
+    annotationProcessor 'net.minecraftforge:eventbus-validator:7.0.5'
+    implementation 'org.xerial:sqlite-jdbc:3.49.1.0'
+    jarJar 'org.xerial:sqlite-jdbc:3.49.1.0'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.17'
+}
+tasks.named('jar', Jar) {
+    archiveClassifier = 'slim'
+    manifest { attributes 'MixinConfigs': 'chatguard.mixins.json' }
+}
+apply from: '../shared/gradle/common.gradle'

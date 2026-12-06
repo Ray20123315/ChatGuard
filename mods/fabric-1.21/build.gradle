@@ -1,0 +1,16 @@
+plugins {
+    id 'fabric-loom' version '1.7.4'
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+base { archivesName = 'AIChatGuard-fabric-1.21' }
+repositories { mavenCentral() }
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21'
+    mappings loom.officialMojangMappings()
+    modImplementation 'net.fabricmc:fabric-loader:0.16.14'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.102.0+1.21'
+    implementation 'org.xerial:sqlite-jdbc:3.49.1.0'
+    include 'org.xerial:sqlite-jdbc:3.49.1.0'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.17'
+}
+apply from: '../shared/gradle/common.gradle'

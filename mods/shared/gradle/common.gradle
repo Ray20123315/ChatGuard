@@ -1,0 +1,35 @@
+group = 'tw.chatguard'
+version = '0.3.0-dev'
+def repoRoot = file('../..')
+sourceSets {
+    main {
+        java {
+            srcDir repoRoot.toPath().resolve('src/main/java').toFile()
+            srcDir '../shared/src/main/java'
+            include 'tw/chatguard/core/**', 'tw/chatguard/AiClient.java', 'tw/chatguard/NativeGuard.java', 'tw/chatguard/NativeSettings.java', 'tw/chatguard/mod/**'
+        }
+    }
+    test {
+        java.srcDir repoRoot.toPath().resolve('src/test/java').toFile()
+    }
+}
+tasks.named('processResources') {
+    from(new File(repoRoot, 'src/main/resources')) { include 'moderation.txt', 'review.txt' }
+    from('../shared/src/main/resources')
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = java.toolchain.languageVersion.get().asInt()
+}
+tasks.named('test') { enabled = false }
+tasks.register('coreTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'tw.chatguard.core.CoreTest'
+}
+tasks.register('storeTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'tw.chatguard.core.StoreTest'
+}
+tasks.named('check') { dependsOn coreTest, storeTest }
