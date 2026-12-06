@@ -1,0 +1,88 @@
+name: Verify network and recovery
+on:
+  push:
+    branches: ['dev/network-recovery']
+  pull_request:
+    paths: ['src/**','mods/**','velocity/**','recovery/**','.github/workflows/network-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  java:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: velocity
+            directory: velocity
+            java: '21'
+            gradle: '9.1.0'
+            tasks: 'clean check shadowJar'
+          - target: fabric-1.21
+            directory: mods/fabric-1.21
+            java: '21'
+            gradle: '8.8'
+            tasks: 'clean check build'
+          - target: fabric-26.2
+            directory: mods/fabric-26.2
+            java: '25'
+            gradle: '9.5.1'
+            tasks: 'clean check build'
+          - target: forge-1.21.11
+            directory: mods/forge-1.21.11
+            java: '21'
+            gradle: '9.5.1'
+            tasks: 'clean check jarJar'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ matrix.gradle }}
+      - run: gradle --no-daemon -p ${{ matrix.directory }} ${{ matrix.tasks }}
+      - name: Inspect packaged distribution
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile
+          target='${{ matrix.target }}'
+          p=pathlib.Path('${{ matrix.directory }}','build/libs')
+          jars=[j for j in p.glob('AIChatGuard-*.jar') if not any(j.stem.endswith(s) for s in ('-slim','-thin','-sources','-javadoc','-dev-dev'))]
+          assert len(jars)==1,jars
+          with zipfile.ZipFile(jars[0]) as z:
+              n=set(z.namelist())
+              assert z.testzip() is None
+              assert 'tw/chatguard/core/NetworkSession.class' in n
+              if target=='velocity':
+                  assert 'velocity-plugin.json' in n
+                  assert 'tw/chatguard/velocity/VelocityGuard.class' in n
+                  assert 'org/sqlite/JDBC.class' in n
+              else:
+                  assert 'tw/chatguard/NativeGuard.class' in n
+                  assert 'tw/chatguard/mod/NativeChatHook.class' in n
+                  assert any('sqlite-jdbc' in x and x.endswith('.jar') for x in n)
+          out=pathlib.Path('verified-jars')
+          out.mkdir()
+          (out/jars[0].name).write_bytes(jars[0].read_bytes())
+          print('Verified',jars[0].name)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChatGuard-network-${{ matrix.target }}
+          path: verified-jars/*.jar
+          if-no-files-found: error
+  recovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recovery fixture tests
+        run: |
+          if test -d recovery/tests; then
+            python3 -m unittest discover -s recovery/tests -v
+          else
+            echo 'Recovery module has not been added to this intermediate commit.'
+          fi
