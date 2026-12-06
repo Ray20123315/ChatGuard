@@ -28,6 +28,17 @@ jobs:
           gradle-version: '9.1.0'
       - name: Compile, test and package
         run: gradle --no-daemon clean check shadowJar -PmcVersion=${{ matrix.mc }}
+      - name: Verify dashboard resources in JAR
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          jars=[p for p in Path('build/libs').glob('AIChatGuard-*.jar') if not p.stem.endswith('-thin')]
+          assert len(jars)==1,jars
+          with zipfile.ZipFile(jars[0]) as z:
+              assert {'web/index.html','web/dashboard.css','web/dashboard.js'} <= set(z.namelist())
+              assert z.testzip() is None
+          PY
       - name: Upload development JAR
         uses: actions/upload-artifact@v4
         with:

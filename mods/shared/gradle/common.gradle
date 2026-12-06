@@ -1,5 +1,5 @@
 group = 'tw.chatguard'
-version = '0.4.0-dev'
+version = '0.4.1-dev'
 def repoRoot = file('../..')
 sourceSets {
     main {
@@ -15,7 +15,7 @@ sourceSets {
     }
 }
 tasks.named('processResources') {
-    from(new File(repoRoot, 'src/main/resources')) { include 'moderation.txt', 'review.txt' }
+    from(new File(repoRoot, 'src/main/resources')) { include 'moderation.txt', 'review.txt', 'web/**' }
     from('../shared/src/main/resources')
 }
 tasks.withType(JavaCompile).configureEach {
@@ -53,3 +53,12 @@ tasks.register('securityTest', JavaExec) {
     mainClass = 'tw.chatguard.core.SecurityTest'
 }
 tasks.named('check') { dependsOn securityTest }
+
+sourceSets.test.java.srcDir repoRoot.toPath().resolve('src/webTest/java').toFile()
+tasks.register('webPanelTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'tw.chatguard.WebPanelTest'
+    environment 'CHATGUARD_WEB_TEST_TOKEN', 'local-test-token-not-a-real-secret-2026'
+}
+tasks.named('check') { dependsOn webPanelTest }

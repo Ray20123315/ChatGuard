@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>AIChatGuard · 管理中心</title>
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <script src="/assets/dashboard.js" defer></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 0 1-8.5 8 9 9 0 0 1-3.6-.7L3 20l1.2-4.2A8 8 0 0 1 3 11.5a8.5 8.5 0 1 1 17 0Z"/><path d="M8 11h.01m4 0h.01m4 0h.01" stroke-width="3"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h6m-6 4h6m-6 4h3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.8 2.4 18a2 2 0 0 0 1.8 3h15.6a2 2 0 0 0 1.8-3L13.7 3.8a2 2 0 0 0-3.4 0z"/><path d="M12 9v4m0 4h.01"/></symbol>
+  <symbol id="i-network" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="1"/><rect x="2" y="17" width="8" height="5" rx="1"/><rect x="14" y="17" width="8" height="5" rx="1"/><path d="M12 7v5M6 17v-5h12v5"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="8" r="5"/><path d="m12 12 9 9m-4-4 3-3m-6 0 3-3"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4m-4 4v2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7a9 9 0 1 0 .5 9M20 3v5h-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+</svg>
+<section id="login" class="login-page" aria-labelledby="login-heading">
+  <div class="login-shell">
+    <div class="login-intro">
+      <div class="brand"><div class="brand-mark"><svg><use href="#i-shield"/></svg></div><div><strong>AIChatGuard</strong><small>SECURITY &amp; MODERATION</small></div></div>
+      <div class="login-copy">
+        <div class="eyebrow"><span class="dot"></span> LOCAL ADMINISTRATION</div>
+        <h1>掌握伺服器的<br><span>每一個安全訊號。</span></h1>
+        <p>集中查看聊天審查、待複核案件、跨服節點及安全事件。以真實紀錄掌握目前的運作狀態。</p>
+      </div>
+      <div class="login-features">
+        <div><svg><use href="#i-chat"/></svg><span><strong>聊天紀律</strong><small>審查統計與案件追蹤</small></span></div>
+        <div><svg><use href="#i-network"/></svg><span><strong>跨服狀態</strong><small>已登記後端的即時心跳</small></span></div>
+        <div><svg><use href="#i-shield"/></svg><span><strong>安全事件</strong><small>證據紀錄與處置狀態</small></span></div>
+      </div>
+      <div class="login-footer">AIChatGuard <span>／</span> 私有管理中心</div>
+    </div>
+    <div class="login-side">
+      <div class="login-card">
+        <div class="login-lock"><svg><use href="#i-lock"/></svg></div>
+        <div class="eyebrow muted">ADMIN ACCESS</div>
+        <h2 id="login-heading">登入管理中心</h2>
+        <p class="muted">使用伺服器配置的管理 Token 驗證身分。</p>
+        <form id="login-form" method="post" autocomplete="off">
+          <label for="token">管理 Token</label>
+          <div class="input-wrap"><svg><use href="#i-key"/></svg><input id="token" type="password" autocomplete="off" spellcheck="false" required placeholder="輸入管理 Token"></div>
+          <button id="login-button" class="primary" type="submit">安全登入 <svg><use href="#i-arrow"/></svg></button>
+          <p id="login-status" class="form-status" role="status" aria-live="polite"></p>
+        </form>
+        <div class="security-note"><svg><use href="#i-shield"/></svg><div><strong>本機連線・唯讀模式</strong><p>Token 僅保留於目前頁面記憶體，不寫入瀏覽器儲存空間。案件裁決仍使用遊戲內管理 GUI。</p></div></div>
+      </div>
+      <p class="login-caption">LOCALHOST ONLY <span>·</span> ASIA / TAIPEI</p>
+    </div>
+  </div>
+</section>
+
+<div id="app" class="app" hidden>
+  <aside class="sidebar" aria-label="管理中心導覽">
+    <div class="brand side-brand"><div class="brand-mark"><svg><use href="#i-shield"/></svg></div><div><strong>AIChatGuard</strong><small>CONTROL CENTER</small></div></div>
+    <div class="side-body">
+      <p class="nav-label">管理中心</p>
+      <nav id="nav">
+        <button data-view="overview" class="nav-item active" aria-current="page"><svg><use href="#i-grid"/></svg><span>總覽</span></button>
+        <button data-view="cases" class="nav-item"><svg><use href="#i-file"/></svg><span>審查案件</span><span id="nav-pending" class="nav-count">—</span></button>
+        <button data-view="security" class="nav-item"><svg><use href="#i-shield"/></svg><span>安全事件</span></button>
+        <button data-view="network" class="nav-item"><svg><use href="#i-network"/></svg><span>跨服狀態</span></button>
+        <button data-view="api" class="nav-item"><svg><use href="#i-pulse"/></svg><span>API 使用量</span></button>
+      </nav>
+    </div>
+    <div class="side-footer">
+      <div class="side-status"><span class="dot"></span><div><strong>本機管理面板</strong><small>唯讀 · 已驗證連線</small></div></div>
+      <button id="lock" class="nav-item logout" aria-label="鎖定管理中心"><svg><use href="#i-lock"/></svg><span>鎖定管理中心</span></button>
+    </div>
+  </aside>
+
+  <main class="workspace">
+    <header class="topbar">
+      <div class="breadcrumb"><span>管理中心</span><span class="slash">/</span><strong id="crumb">總覽</strong></div>
+      <div class="top-actions"><span id="connection" class="connection"><span class="dot"></span><span id="connection-text">已連線</span></span><button id="refresh" class="secondary" aria-label="重新整理"><svg><use href="#i-refresh"/></svg><span>重新整理</span></button></div>
+    </header>
+    <div class="content">
+      <div id="data-error" class="error-banner" role="status" hidden><svg><use href="#i-alert"/></svg><span id="data-error-text"></span></div>
+      <div class="page-heading">
+        <div><div class="eyebrow muted" id="section-label">OPERATIONS OVERVIEW</div><h1 id="page-title">營運總覽</h1><p id="page-description">追蹤今日聊天審查、案件與伺服器安全狀態。</p></div>
+        <div class="time-meta"><svg><use href="#i-clock"/></svg><div><span id="date-label">—</span><small id="last-updated">尚未更新</small></div></div>
+      </div>
+
+      <section id="view-overview" class="view" aria-label="營運總覽">
+        <div class="metrics">
+          <article class="metric"><div class="metric-top"><span>今日記錄訊息</span><div class="metric-icon cyan"><svg><use href="#i-chat"/></svg></div></div><strong id="m-messages">—</strong><small>臺灣時間今日累計</small></article>
+          <article class="metric"><div class="metric-top"><span>審查規則命中</span><div class="metric-icon amber"><svg><use href="#i-shield"/></svg></div></div><strong id="m-blocked">—</strong><small>含攔截與觀察模式命中</small></article>
+          <article class="metric"><div class="metric-top"><span>待複核案件</span><div class="metric-icon amber"><svg><use href="#i-file"/></svg></div></div><strong id="m-pending">—</strong><small>所有尚未裁決的案件</small></article>
+          <article class="metric"><div class="metric-top"><span>最近安全事件</span><div class="metric-icon red"><svg><use href="#i-alert"/></svg></div></div><strong id="m-incidents">—</strong><small>最近紀錄，最多 45 筆</small></article>
+        </div>
+        <div class="overview-grid">
+          <article class="panel">
+            <div class="panel-head"><div><h2>聊天審查分布</h2><p>依今日已記錄訊息狀態統計</p></div><span class="tag">今日</span></div>
+            <div id="distribution" class="distribution"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><div><h2>API 使用概況</h2><p>今日累計 · USD</p></div><button class="text-button" data-go="api">詳細 <svg><use href="#i-arrow"/></svg></button></div>
+            <div class="api-summary"><div><span>預估費用</span><strong id="m-cost">—</strong></div><div class="api-pair"><div><span>請求次數</span><strong id="m-requests">—</strong></div><div><span>錯誤次數</span><strong id="m-errors">—</strong></div></div><small>費用依已設定的模型費率估算。</small></div>
+          </article>
+        </div>
+        <article class="panel network-strip">
+          <div><div class="panel-head"><div><h2>跨服後端</h2><p id="network-summary">—</p></div></div><div id="nodes-small" class="node-pills"></div></div>
+          <button class="secondary" data-go="network">檢視節點 <svg><use href="#i-arrow"/></svg></button>
+        </article>
+        <div class="activity-grid">
+          <article class="panel"><div class="panel-head"><div><h2>待複核案件</h2><p>待處理佇列 · 最多 5 筆預覽</p></div><button class="text-button" data-go="cases">全部案件 <svg><use href="#i-arrow"/></svg></button></div><div id="recent-cases" class="activity-list"></div></article>
+          <article class="panel"><div class="panel-head"><div><h2>最近安全事件</h2><p>最新事件紀錄 · 最多 5 筆預覽</p></div><button class="text-button" data-go="security">所有事件 <svg><use href="#i-arrow"/></svg></button></div><div id="recent-incidents" class="activity-list"></div></article>
+        </div>
+      </section>
+
+      <section id="view-cases" class="view" hidden aria-label="審查案件">
+        <article class="panel table-panel">
+          <div class="panel-head"><div><h2>案件紀錄</h2><p id="case-count">—</p></div><span class="tag">唯讀</span></div>
+          <div class="toolbar"><div class="filter-group" role="group" aria-label="案件範圍"><button class="filter active" data-case-scope="pending" aria-pressed="true">待複核</button><button class="filter" data-case-scope="history" aria-pressed="false">近期歷史</button></div><div class="table-filters"><div class="input-wrap search"><svg><use href="#i-search"/></svg><input id="case-search" type="search" placeholder="搜尋案件、UUID、訊息" aria-label="搜尋案件"></div><select id="case-kind" aria-label="案件類型"><option value="">所有類型</option><option value="REPORT">檢舉</option><option value="APPEAL">申訴</option><option value="VIOLATION">違規</option><option value="HOLD">暫停發送</option></select></div></div>
+          <div id="case-table" class="table-wrap"></div>
+          <p class="table-foot">每個清單最多 46 筆。查看案件詳情不會改變狀態；裁決請使用遊戲內 /cg。</p>
+        </article>
+      </section>
+      <section id="view-security" class="view" hidden aria-label="安全事件">
+        <article class="panel table-panel"><div class="panel-head"><div><h2>安全事件紀錄</h2><p id="incident-count">—</p></div><span class="tag">最近 45 筆</span></div><div class="toolbar"><div class="table-filters"><div class="input-wrap search"><svg><use href="#i-search"/></svg><input id="incident-search" type="search" placeholder="搜尋事件、UUID、區塊" aria-label="搜尋安全事件"></div><select id="incident-state" aria-label="事件狀態"><option value="">所有狀態</option><option value="OPEN">待確認</option><option value="CONFIRMED">已確認</option></select></div></div><div id="incident-table" class="table-wrap"></div><p class="table-foot">異常活動紀錄不等於已確認惡意行為。點選事件可查看完整證據。</p></article>
+      </section>
+      <section id="view-network" class="view" hidden aria-label="跨服狀態">
+        <article class="panel"><div class="panel-head"><div><h2>後端心跳</h2><p>共享資料庫中尚未過期的節點登記</p></div><span class="tag">15 秒租約</span></div><div id="node-list" class="node-grid"></div><p class="table-foot">心跳不等於 Minecraft 完整健康檢查。獨立模式或尚未登記時不會出現節點。</p></article>
+      </section>
+      <section id="view-api" class="view" hidden aria-label="API 使用量">
+        <div id="api-metrics" class="metrics"></div>
+        <article class="panel"><div class="panel-head"><div><h2>Token 與費用</h2><p>依今日資料庫紀錄，不是供應商帳單</p></div><span class="tag">USD</span></div><div id="api-details" class="api-detail-grid"></div><p class="table-foot">費率未設定時，費用可能為 0；API 錯誤次數不是帳戶餘額或模型可用性保證。</p></article>
+      </section>
+      <footer class="workspace-footer"><span>AIChatGuard · 管理中心</span><span>Asia/Taipei · 30 秒自動更新 · 僅本機唯讀</span></footer>
+    </div>
+  </main>
+</div>
+<dialog id="detail" aria-labelledby="detail-title">
+  <div class="detail-head"><div><div class="eyebrow muted" id="detail-label">RECORD DETAILS</div><h2 id="detail-title">紀錄詳情</h2></div><button id="detail-close" class="icon-button" aria-label="關閉詳情"><svg><use href="#i-close"/></svg></button></div>
+  <div id="detail-body"></div>
+  <p class="table-foot">唯讀紀錄 · 不會透過此頁執行處罰或修改世界。</p>
+</dialog>
+</body>
+</html>

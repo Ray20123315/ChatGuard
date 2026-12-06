@@ -12,6 +12,13 @@ public final class Store implements AutoCloseable {
     public record Case(long id,String kind,String messageId,String actor,String subject,long parent,String category,int points,boolean enforce,String state,long at,String note,String text,String initial,String review,String policy) {}
     public record Incident(long id,String type,String subject,String location,String detail,long at,String state) {}
     public record Stats(long messages,long blocked,long uncertain,long pending,long requests,long errors,long inputTokens,long outputTokens,double estimatedUsd) {}
+    public record NetworkView(List<String> readyNodes) {}
+    public record Dashboard(Stats stats,List<Case> cases,List<Case> history,List<Incident> incidents,NetworkView network) {}
+    /** Bounded, transaction-consistent snapshot; no network or rendering inside the transaction. */
+    public synchronized Dashboard dashboard(long now)throws SQLException{
+        return tx(()->new Dashboard(stats(now),queue(0),history(0),incidents(),
+            new NetworkView(readyNodes(now).stream().sorted().toList())));
+    }
     private final Connection db;
     public Store(Path file) throws SQLException {
         Properties options=new Properties();
