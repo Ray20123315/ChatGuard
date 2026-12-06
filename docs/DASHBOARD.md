@@ -27,3 +27,5 @@ No browser-based punishment or world mutation is added. Use the in-game
 authorized GUI or the existing trusted local security commands.
 
 Browser tests run against an explicitly synthetic SQLite fixture served by the real WebPanel, not production data. `gradle webPanelTest` runs the local HTTP contract tests. `gradle webPreview` additionally runs the Playwright browser checks after installing Python Playwright and Chromium. CI exports the synthetic-data screenshots as a layout review artifact. No Minecraft startup or EULA acceptance is needed for these tests.
+
+The snapshot includes generatedAt (server epoch milliseconds). All date labels use that timestamp in Asia/Taipei; fixture tests freeze the server clock to avoid midnight races. Browser CI uses a pinned Ubuntu 24.04 runner with CJK fonts.

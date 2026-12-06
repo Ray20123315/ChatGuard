@@ -18,6 +18,7 @@ public final class WebPanelTest {
     private static final String P1="11111111-1111-4111-8111-111111111111",P2="22222222-2222-4222-8222-222222222222",
         P3="33333333-3333-4333-8333-333333333333",P4="44444444-4444-4444-8444-444444444444";
     private static int assertions;
+    private static final HttpClient CLIENT=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     private static void check(boolean pass,String label){if(!pass)throw new AssertionError(label);assertions++;}
     private static Store.Message msg(String player,String name,String text,String state,String category,long at,Set<String> viewers){
         return new Store.Message(UUID.randomUUID().toString(),player,name,text,state,category,at,viewers,
@@ -53,14 +54,14 @@ public final class WebPanelTest {
         for(int i=0;i<1246;i++){s.reserveRequest(day,2000);s.usage(day,i<1243,500,25,0.00006);}
     }
     private static final List<String> NODES=List.of("lobby","survival","creative","2b2t");
-    private static void register(Store s)throws Exception{long n=System.currentTimeMillis();for(String name:NODES)if(!s.registerNode(name,"fixture-"+name,"fixture-policy",n))throw new AssertionError("fixture node collision");}
+    private static void register(Store s,long n)throws Exception{for(String name:NODES)if(!s.registerNode(name,"fixture-"+name,"fixture-policy",n))throw new AssertionError("fixture node collision");}
     private static HttpResponse<String> request(int port,String path,String token,String method)throws Exception{
         HttpRequest.Builder b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).timeout(Duration.ofSeconds(5));
         if(token!=null)b.header("Authorization","Bearer "+token);
-        return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build().send(b.method(method,HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString());
+        return CLIENT.send(b.method(method,HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString());
     }
     private static JsonObject json(HttpResponse<String> r){return JsonParser.parseString(r.body()).getAsJsonObject();}
-    private static void contract(int port)throws Exception{
+    private static void contract(int port,long now)throws Exception{
         var root=request(port,"/",null,"GET");
         check(root.statusCode()==200&&root.body().contains("登入管理中心"),"login served");
         check(root.body().contains("/assets/dashboard.js")&&root.body().contains("/assets/dashboard.css"),"local assets");
@@ -83,6 +84,7 @@ public final class WebPanelTest {
             check(new String(socket.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).startsWith("HTTP/1.1 403"),"host validation");
         }
         var response=request(port,"/api/dashboard",TOKEN,"GET");var snap=json(response);var stats=snap.getAsJsonObject("stats");
+        check(snap.get("generatedAt").getAsLong()==now,"server snapshot time");
         check(stats.get("messages").getAsLong()==1284&&stats.get("blocked").getAsLong()==38&&stats.get("uncertain").getAsLong()==7,"real DB stats");
         check(stats.get("pending").getAsLong()==6&&snap.getAsJsonArray("cases").size()==6,"pending cases");
         check(snap.getAsJsonArray("history").size()==46,"bounded history");
@@ -97,22 +99,20 @@ public final class WebPanelTest {
         if(TOKEN==null||TOKEN.length()<32)throw new IllegalStateException("test token missing");
         Class.forName("org.sqlite.JDBC");
         Path dir=Files.createTempDirectory("cg-web-fixture");
-        try(Store s=new Store(dir.resolve("fixture.db"));WebPanel panel=new WebPanel(s,0,TOKEN_ENV,System.out::println)){
-            seed(s,System.currentTimeMillis());
-            register(s);
-            ScheduledExecutorService heartbeat=Executors.newSingleThreadScheduledExecutor();
-            heartbeat.scheduleWithFixedDelay(()->{try{register(s);}catch(Exception e){throw new IllegalStateException(e);}},2,2,TimeUnit.SECONDS);
-            try{
-                panel.start();int port=panel.boundPort();contract(port);
-                if(Arrays.asList(args).contains("--browser")){
-                    ProcessBuilder pb=new ProcessBuilder("python3","tools/web/browser_test.py");
-                    pb.environment().put("CHATGUARD_TEST_URL","http://127.0.0.1:"+port);
-                    pb.environment().put(TOKEN_ENV,TOKEN);
-                    Process p=pb.inheritIO().start();
-                    if(!p.waitFor(180,TimeUnit.SECONDS)){p.destroyForcibly();throw new AssertionError("browser test timed out");}
-                    check(p.exitValue()==0,"browser integration");
-                }
-            }finally{heartbeat.shutdownNow();heartbeat.awaitTermination(5,TimeUnit.SECONDS);}
+        // One stable instant for all test rows and HTTP snapshots; independent of midnight.
+        long now=System.currentTimeMillis();
+        try(Store s=new Store(dir.resolve("fixture.db"));WebPanel panel=new WebPanel(s,0,TOKEN_ENV,System.out::println,()->now)){
+            seed(s,now);
+            register(s,now);
+            panel.start();int port=panel.boundPort();contract(port,now);
+            if(Arrays.asList(args).contains("--browser")){
+                ProcessBuilder pb=new ProcessBuilder("python3","tools/web/browser_test.py");
+                pb.environment().put("CHATGUARD_TEST_URL","http://127.0.0.1:"+port);
+                pb.environment().put(TOKEN_ENV,TOKEN);
+                Process p=pb.inheritIO().start();
+                if(!p.waitFor(180,TimeUnit.SECONDS)){p.destroyForcibly();throw new AssertionError("browser test timed out");}
+                check(p.exitValue()==0,"browser integration");
+            }
         }finally{try(var paths=Files.walk(dir)){for(Path p:paths.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }
 }

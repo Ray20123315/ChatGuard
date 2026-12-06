@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +28,7 @@ jobs:
         run: |
           python3 -m pip install playwright==1.51.0
           python3 -m playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
       - name: Test real dashboard and render synthetic previews
         run: gradle --no-daemon webPreview -PmcVersion=1.21.11
       - name: Export preview and test evidence

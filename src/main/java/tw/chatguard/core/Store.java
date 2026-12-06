@@ -13,10 +13,10 @@ public final class Store implements AutoCloseable {
     public record Incident(long id,String type,String subject,String location,String detail,long at,String state) {}
     public record Stats(long messages,long blocked,long uncertain,long pending,long requests,long errors,long inputTokens,long outputTokens,double estimatedUsd) {}
     public record NetworkView(List<String> readyNodes) {}
-    public record Dashboard(Stats stats,List<Case> cases,List<Case> history,List<Incident> incidents,NetworkView network) {}
+    public record Dashboard(long generatedAt,Stats stats,List<Case> cases,List<Case> history,List<Incident> incidents,NetworkView network) {}
     /** Bounded, transaction-consistent snapshot; no network or rendering inside the transaction. */
     public synchronized Dashboard dashboard(long now)throws SQLException{
-        return tx(()->new Dashboard(stats(now),queue(0),history(0),incidents(),
+        return tx(()->new Dashboard(now,stats(now),queue(0),history(0),incidents(),
             new NetworkView(readyNodes(now).stream().sorted().toList())));
     }
     private final Connection db;
