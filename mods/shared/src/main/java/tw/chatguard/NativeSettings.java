@@ -17,7 +17,7 @@ final class NativeSettings {
     );
     final Properties p=new Properties();
     final Mode mode;
-    final String version;
+    final String version,sharedDb,serverId;
     final Set<UUID> admins;
     final Map<Category,Integer> points;
     final NavigableMap<Integer,Integer> thresholds;
@@ -31,7 +31,7 @@ final class NativeSettings {
     NativeSettings(Path path) throws IOException {
         try(var in=Files.newBufferedReader(path,StandardCharsets.UTF_8)){p.load(in);}
         mode=Mode.valueOf(s("mode","OBSERVE"));
-        version=s("terms.version","1");
+        version=s("terms.version","1");sharedDb=s("network.shared-db","");serverId=s("network.server-id","");
         if(!version.matches("[A-Za-z0-9._-]{1,32}"))throw new IllegalArgumentException("invalid terms.version");
         Set<UUID> a=new HashSet<>();
         for(String id:s("admin.uuids","").split(","))if(!id.isBlank())a.add(UUID.fromString(id.trim()));

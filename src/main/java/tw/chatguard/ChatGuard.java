@@ -19,7 +19,7 @@ import tw.chatguard.core.*;
 import static tw.chatguard.core.Policy.*;
 
 public final class ChatGuard extends JavaPlugin implements Listener {
-    Store store; Settings settings; AiClient ai; Menus menus; SecurityGuard security; WebPanel web;
+    Store store; NetworkSession network; Settings settings; AiClient ai; Menus menus; SecurityGuard security; WebPanel web;
     private ThreadPoolExecutor jobs;
     private Semaphore requests;
     private final Set<UUID> inFlight=ConcurrentHashMap.newKeySet();
@@ -38,18 +38,27 @@ public final class ChatGuard extends JavaPlugin implements Listener {
             Files.createDirectories(getDataFolder().toPath().resolve("data/policies"));
             var snapshot=getDataFolder().toPath().resolve("data/policies/"+policyId+".txt");
             if(!Files.exists(snapshot))Files.writeString(snapshot,"primary="+settings.primary.model()+"\nreview="+settings.review.model()+"\n--- PRIMARY ---\n"+prompt+"\n--- REVIEW ---\n"+reviewPrompt,java.nio.file.StandardOpenOption.CREATE_NEW);
-            Class.forName("org.sqlite.JDBC");store=new Store(getDataFolder().toPath().resolve("data/moderation.db"));
+            Class.forName("org.sqlite.JDBC");
+            String shared=getConfig().getString("network.shared-db","");
+            store=new Store(NetworkSession.database(getDataFolder().toPath().resolve("data/moderation.db"),shared));
+            if(!shared.isBlank())network=new NetworkSession(store,getConfig().getString("network.server-id",""),
+                NetworkSession.fingerprint(settings.mode,settings.termsVersion,settings.terms,settings.points,settings.thresholds,settings.dailyCap,settings.chatDays,settings.caseDays,settings.securityDays,prompt,reviewPrompt));
             jobs=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(256),r->{Thread t=new Thread(r,"AIChatGuard-storage");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
             requests=new Semaphore(settings.concurrency,true);ai=new AiClient(store,settings.dailyCap);menus=new Menus(this);security=new SecurityGuard(this);
             running=true;Bukkit.getPluginManager().registerEvents(this,this);Bukkit.getPluginManager().registerEvents(menus,this);Bukkit.getPluginManager().registerEvents(security,this);
             Objects.requireNonNull(getCommand("chatguard")).setExecutor(menus);Objects.requireNonNull(getCommand("chatguard")).setTabCompleter(menus);
             Bukkit.getScheduler().runTaskTimer(this,()->work(()->store.cleanup(System.currentTimeMillis(),settings.chatDays,settings.caseDays,settings.securityDays)),20L,20L*60*30);
+            Bukkit.getScheduler().runTaskTimer(this,()->work(()->{
+                if(network!=null)network.pulse();
+                Set<UUID> banned=store.bannedPlayers();
+                main(()->{for(Player p:Bukkit.getOnlinePlayers())if(banned.contains(p.getUniqueId()))p.kick(Component.text("ChatGuard：安全封鎖中"));});
+            }),20L,40L);
             if(getConfig().getBoolean("web.enabled")){try{web=new WebPanel(store,Settings.range(getConfig(),"web.port",8765,1024,65535),getConfig().getString("web.token-env","AI_CHATGUARD_WEB_TOKEN"),getLogger()::info);web.start();}catch(Exception ex){if(web!=null)web.close();web=null;getLogger().warning("Optional Web dashboard unavailable; check local port and token.");}}
             getLogger().info("Started in "+settings.mode+"; primary configured="+settings.primary.configured()+", review configured="+settings.review.configured()+". Destructive world repair is disabled in this build.");
         }catch(Exception e){getLogger().severe("Startup failed: "+e.getClass().getSimpleName()+": check configuration/dependencies; plugin disabled.");Bukkit.getPluginManager().disablePlugin(this);}
     }
     private void saveIfAbsent(String name){if(!getDataFolder().toPath().resolve(name).toFile().exists())saveResource(name,false);}
-    @Override public void onDisable(){running=false;if(web!=null)web.close();if(jobs!=null){jobs.shutdownNow();try{jobs.awaitTermination(2,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}}if(store!=null)try{store.close();}catch(Exception ignored){}accepted.clear();inFlight.clear();}
+    @Override public void onDisable(){running=false;if(web!=null)web.close();if(jobs!=null){jobs.shutdownNow();try{jobs.awaitTermination(2,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}}if(network!=null)try{network.close();}catch(Exception ignored){}if(store!=null)try{store.close();}catch(Exception ignored){}accepted.clear();inFlight.clear();}
     interface Job {void run()throws Exception;}
     interface Query<T>{T get()throws Exception;}
     void main(Runnable r){if(!running)return;try{if(Bukkit.isPrimaryThread())r.run();else Bukkit.getScheduler().runTask(this,()->{if(running)r.run();});}catch(IllegalStateException ignored){}}
@@ -66,10 +75,12 @@ public final class ChatGuard extends JavaPlugin implements Listener {
         // Never wait on HTTP or SQLite from a synchronous chat event.
         if(!e.isAsynchronous()||Bukkit.isPrimaryThread()){e.setCancelled(true);limitedNotice(uid,"此聊天事件為同步事件，無法安全審查；請使用 /cg 聯絡管理員。 ");return;}
         if(!inFlight.add(uid)){e.setCancelled(true);limitedNotice(uid,"上一則訊息仍在審查，請稍後再發言。");return;}
-        boolean permit=false;long now=System.currentTimeMillis();
+        boolean permit=false;String lease=null;long now=System.currentTimeMillis();
         try{
             if(chatRate.hit(uid,now,settings.minInterval,1)!=WindowLimiter.Result.ALLOW){e.setCancelled(true);limitedNotice(uid,"發言過快，請降低頻率。");return;}
             if(!requests.tryAcquire()){e.setCancelled(true);limitedNotice(uid,"審查佇列已滿，請稍後再發言。");return;}permit=true;
+            if(network!=null&&(lease=network.tryChat(id))==null){e.setCancelled(true);limitedNotice(uid,"跨服狀態未就緒或另一服正在審查。");return;}
+            if(store.banned(id)){e.setCancelled(true);limitedNotice(uid,"安全封鎖中。");return;}
             if(!store.consented(id,settings.termsVersion)){e.setCancelled(true);if(noticeRate.hit(uid,now,3000,1)==WindowLimiter.Result.ALLOW)main(()->{Player live=Bukkit.getPlayer(uid);if(live!=null)menus.terms(live);});return;}
             State state=store.state(id,settings.thresholds,now);if(state.muteUntil()>now){e.setCancelled(true);limitedNotice(uid,"目前禁言中，剩餘約 "+Math.max(1,(state.muteUntil()-now+999)/1000)+" 秒。/cg 可申訴。");return;}
             String text=PlainTextComponentSerializer.plainText().serialize(e.message());
@@ -89,7 +100,12 @@ public final class ChatGuard extends JavaPlugin implements Listener {
             }
             latestLatencyMs.set(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start));
             Store.Message m=new Store.Message(msgId,id,name,text,outcome.status(),outcome.category()==null?null:outcome.category().name(),now,Set.of(),firstResult,secondResult,policyId);
-            if(outcome.broadcast()){accepted.put(e,m);return;}
+            if(outcome.broadcast()){
+                if(store.banned(id)||store.state(id,settings.thresholds,System.currentTimeMillis()).muteUntil()>System.currentTimeMillis()||(network!=null&&!network.healthy())){
+                    e.setCancelled(true);limitedNotice(uid,"跨服處罰或狀態已更新，訊息未送出。");return;
+                }
+                accepted.put(e,m);return;
+            }
             e.setCancelled(true);
             if(outcome.points()){
                 long applied=System.currentTimeMillis();long caseId=store.block(m,outcome.category(),settings.points.get(outcome.category()),outcome.mute(),applied);State newState=store.state(id,settings.thresholds,applied);
@@ -98,7 +114,7 @@ public final class ChatGuard extends JavaPlugin implements Listener {
                     live.sendMessage(Component.text("[回報誤判／申訴]",NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/cg appeal "+caseId)).append(Component.text("  [我的紀錄]",NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/cg"))));});
             }else{long holdId=store.hold(m,System.currentTimeMillis());main(()->{Player live=Bukkit.getPlayer(uid);if(live==null)return;tell(live,(local?"訊息命中本地規則，未計分。":"審查未確認或服務不可用，未送出；未計分。")+" 案件 #"+holdId,NamedTextColor.YELLOW);live.sendMessage(Component.text("[回報誤判／申訴]",NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/cg appeal "+holdId)));});}
         }catch(Exception ex){e.setCancelled(true);limitedNotice(uid,"審查或紀錄失敗，訊息未送出；請稍後再試。");getLogger().warning("Chat moderation failed: "+ex.getClass().getSimpleName());}
-        finally{if(permit)requests.release();inFlight.remove(uid);}
+        finally{if(network!=null&&lease!=null)try{network.releaseChat(id,lease);}catch(Exception ignored){}if(permit)requests.release();inFlight.remove(uid);}
     }
     @EventHandler(priority=EventPriority.MONITOR) public void monitorChat(AsyncChatEvent e){
         Store.Message m=accepted.remove(e);if(m==null||e.isCancelled())return;

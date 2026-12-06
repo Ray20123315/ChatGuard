@@ -1,0 +1,43 @@
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.2.2'
+}
+group = 'tw.chatguard'
+version = '0.4.0-dev'
+base { archivesName = 'AIChatGuard-velocity' }
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+}
+dependencies {
+    compileOnly 'com.velocitypowered:velocity-api:3.4.0-SNAPSHOT'
+    annotationProcessor 'com.velocitypowered:velocity-api:3.4.0-SNAPSHOT'
+    implementation('org.xerial:sqlite-jdbc:3.49.1.0') { exclude group: 'org.slf4j', module: 'slf4j-api' }
+    compileOnly 'org.slf4j:slf4j-api:2.0.17'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.17'
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+sourceSets {
+    main.java {
+        srcDir '../src/main/java'
+        include 'tw/chatguard/core/**', 'tw/chatguard/velocity/**'
+    }
+    test.java.srcDir '../src/test/java'
+}
+tasks.withType(JavaCompile).configureEach { options.encoding='UTF-8'; options.release=21 }
+shadowJar {
+    archiveClassifier.set('')
+    mergeServiceFiles()
+    exclude 'META-INF/*.SF','META-INF/*.DSA','META-INF/*.RSA'
+}
+jar { archiveClassifier.set('thin') }
+assemble.dependsOn shadowJar
+tasks.named('test') { enabled=false }
+['CoreTest','StoreTest','NetworkTest'].each { testName ->
+    tasks.register(testName.uncapitalize(), JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = "tw.chatguard.core."+testName
+    }
+    tasks.named('check') { dependsOn testName.uncapitalize() }
+}

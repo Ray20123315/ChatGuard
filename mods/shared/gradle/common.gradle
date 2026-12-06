@@ -39,3 +39,10 @@ tasks.register('nativeSettingsTest', JavaExec) {
     mainClass = 'tw.chatguard.NativeSettingsTest'
 }
 tasks.named('check') { dependsOn coreTest, storeTest, nativeSettingsTest }
+
+ tasks.register('networkTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'tw.chatguard.core.NetworkTest'
+}
+tasks.named('check') { dependsOn networkTest }

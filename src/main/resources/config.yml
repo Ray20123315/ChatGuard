@@ -78,3 +78,8 @@ security:
   max-tracked-chunks: 4096
   # spawn-radius-chunks 內禁止自動隔離；不自動刪除地圖。
   spawn-radius-chunks: 4
+
+# Only enable for trusted processes sharing one local disk (not NFS).
+network:
+  shared-db: ''
+  server-id: '' # must equal the registered Velocity backend name

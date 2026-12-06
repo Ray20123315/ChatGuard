@@ -1,0 +1,16 @@
+# Velocity / shared state
+
+This version supports trusted backend and proxy processes sharing the same **local filesystem on one VPS**. Do not place the database on NFS/SMB/SSHFS/FUSE or copy the file between hosts. All server process users must have controlled read/write access to a dedicated private directory (including SQLite WAL and SHM files); do not expose it via HTTP or give untrusted mods/players filesystem access. For multi-host deployments use a centralized transactional service instead; do not turn off SQLite locking.
+
+## First-time setup
+
+1. Back up each existing local moderation database while the corresponding server is stopped. Use a **new** dedicated shared database; this version does not merge historical per-server data automatically. Keep those original files. Set all backend terms/version, mode, points, punishments, retention, request cap and primary/review prompt files identically. The shared policy fingerprint rejects a different configuration.
+2. In each Purpur config.yml set network.shared-db to the same normalized absolute local file and network.server-id to its exact Velocity registered name. For Fabric/Forge set those two keys in chatguard-native.properties. IDs must be unique. Start backends before proxy gate activation.
+3. In Velocity install the separate Java 21+ ChatGuard JAR in plugins/. Edit plugins/chatguard/chatguard-velocity.properties (the plugin DataDirectory may differ) with enabled=true and the same database path. Restart the proxy; use /cgnet as console or chatguard.network.admin to inspect live nodes.
+4. Secure proxy forwarding and firewall backend ports. The plugin assumes authenticated stable UUIDs and trusted backend processes; do not expose an offline-mode backend to players. Verify forwarding support for each installed loader/mod. Test a new account, consent on A, switch to B, accumulate points, mute, revoke, ban, reconnect and unban.
+
+Each backend claims its named node for 15 seconds and refreshes every ~2 seconds. Chat is blocked if its heartbeat is stale or another backend holds a bounded per-player chat lease. Velocity checks bans at login and switch; its periodic sweep disconnects banned players and players connected to unready backends. Database loss fails closed in enabled mode. Policy decisions are not inferred from proxy chat events, preserving signed-chat behavior; actual ordinary chat moderation is enforced by backend adapters. Custom commands/chat channels still need their own integration. This does not protect a server exposed directly to players or replace authentication, network rate limiting, or a firewall.
+
+The shared API request budget is atomic across connections. Times use Asia/Taipei and synchronized system clock; keep the VPS clock accurate. A permanent policy change requires a coordinated stop of all backends and a documented migration of the policy fingerprint after review; do not manually edit the fingerprint while nodes are live. Historical mute calculations depend on threshold configuration, so preserve the schedule unless explicitly migrating.
+
+CI validates two independent SQLite connections and compiles the separate Velocity API target. A successful build is not a live multi-server test.

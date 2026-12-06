@@ -53,3 +53,10 @@ tasks.named('test') { enabled = false }
 tasks.withType(JavaExec).configureEach {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(target.jdk) }
 }
+
+ tasks.register('networkTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'tw.chatguard.core.NetworkTest'
+}
+tasks.named('check') { dependsOn networkTest }

@@ -14,7 +14,10 @@ public final class Store implements AutoCloseable {
     public record Stats(long messages,long blocked,long uncertain,long pending,long requests,long errors,long inputTokens,long outputTokens,double estimatedUsd) {}
     private final Connection db;
     public Store(Path file) throws SQLException {
-        db=DriverManager.getConnection("jdbc:sqlite:"+file.toAbsolutePath());
+        Properties options=new Properties();
+        options.setProperty("transaction_mode","IMMEDIATE");
+        options.setProperty("busy_timeout","1500");
+        db=DriverManager.getConnection("jdbc:sqlite:"+file.toAbsolutePath(),options);
         try (Statement s=db.createStatement()) {
             s.execute("PRAGMA journal_mode=WAL"); s.execute("PRAGMA foreign_keys=ON"); s.execute("PRAGMA busy_timeout=1500");
             s.execute("CREATE TABLE IF NOT EXISTS consent(player TEXT PRIMARY KEY,version TEXT NOT NULL,at INTEGER NOT NULL)");
@@ -32,6 +35,9 @@ public final class Store implements AutoCloseable {
             s.execute("CREATE TABLE IF NOT EXISTS incidents(id INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,subject TEXT NOT NULL,location TEXT NOT NULL,detail TEXT NOT NULL,at INTEGER NOT NULL,state TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS security_bans(player TEXT PRIMARY KEY,incident INTEGER NOT NULL,reason TEXT NOT NULL,at INTEGER NOT NULL,actor TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS usage(day TEXT PRIMARY KEY,requests INTEGER NOT NULL DEFAULT 0,errors INTEGER NOT NULL DEFAULT 0,in_tokens INTEGER NOT NULL DEFAULT 0,out_tokens INTEGER NOT NULL DEFAULT 0,usd REAL NOT NULL DEFAULT 0)");
+            s.execute("CREATE TABLE IF NOT EXISTS network_policy(id INTEGER PRIMARY KEY CHECK(id=1),fingerprint TEXT NOT NULL)");
+            s.execute("CREATE TABLE IF NOT EXISTS network_nodes(node TEXT PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL)");
+            s.execute("CREATE TABLE IF NOT EXISTS chat_leases(player TEXT PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL)");
         } catch(SQLException e) { db.close(); throw e; }
     }
     private int update(String sql,Object... args) throws SQLException {
@@ -47,6 +53,38 @@ public final class Store implements AutoCloseable {
         try { T result=work.call(); db.commit(); return result; }
         catch(SQLException|RuntimeException e) { db.rollback(); throw e; }
         finally { db.setAutoCommit(true); }
+    }
+    public synchronized boolean registerNode(String node,String owner,String fingerprint,long now)throws SQLException {
+        return tx(()->{
+            update("INSERT OR IGNORE INTO network_policy VALUES(1,?)",fingerprint);
+            if(number("SELECT count(*) FROM network_policy WHERE id=1 AND fingerprint=?",fingerprint)!=1)
+                throw new IllegalStateException("Shared moderation policy mismatch");
+            update("DELETE FROM network_nodes WHERE expires<=?",now);
+            update("DELETE FROM chat_leases WHERE expires<=?",now);
+            return update("INSERT INTO network_nodes VALUES(?,?,?) ON CONFLICT(node) DO UPDATE SET expires=excluded.expires WHERE network_nodes.owner=excluded.owner",node,owner,now+NetworkSession.NODE_TTL)==1;
+        });
+    }
+    public synchronized boolean heartbeatNode(String node,String owner,long now)throws SQLException {
+        return update("UPDATE network_nodes SET expires=? WHERE node=? AND owner=? AND expires>?",now+NetworkSession.NODE_TTL,node,owner,now)==1;
+    }
+    public synchronized void releaseNode(String node,String owner)throws SQLException {
+        update("DELETE FROM network_nodes WHERE node=? AND owner=?",node,owner);
+    }
+    public synchronized Set<String> readyNodes(long now)throws SQLException {
+        Set<String> out=new HashSet<>();
+        try(PreparedStatement p=db.prepareStatement("SELECT node FROM network_nodes WHERE expires>?")){
+            bind(p,now);try(ResultSet r=p.executeQuery()){while(r.next())out.add(r.getString(1));}
+        }
+        return Set.copyOf(out);
+    }
+    public synchronized boolean acquireChatLease(String player,String owner,long now)throws SQLException {
+        return tx(()->{
+            update("DELETE FROM chat_leases WHERE expires<=?",now);
+            return update("INSERT OR IGNORE INTO chat_leases VALUES(?,?,?)",player,owner,now+NetworkSession.CHAT_TTL)==1;
+        });
+    }
+    public synchronized void releaseChatLease(String player,String owner)throws SQLException{
+        update("DELETE FROM chat_leases WHERE player=? AND owner=?",player,owner);
     }
     public synchronized boolean consented(String player,String version) throws SQLException { return number("SELECT count(*) FROM consent WHERE player=? AND version=?",player,version)>0; }
     public synchronized void accept(String player,String version,long at) throws SQLException {
