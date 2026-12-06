@@ -33,7 +33,7 @@ shadowJar {
 jar { archiveClassifier.set('thin') }
 assemble.dependsOn shadowJar
 tasks.named('test') { enabled=false }
-['CoreTest','StoreTest','NetworkTest'].each { testName ->
+['CoreTest','StoreTest','NetworkTest','SecurityTest'].each { testName ->
     tasks.register(testName.uncapitalize(), JavaExec) {
         dependsOn testClasses
         classpath = sourceSets.test.runtimeClasspath

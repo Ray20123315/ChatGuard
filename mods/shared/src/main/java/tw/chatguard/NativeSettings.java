@@ -22,7 +22,10 @@ final class NativeSettings {
     final Map<Category,Integer> points;
     final NavigableMap<Integer,Integer> thresholds;
     final int timeout, concurrent, maxLength, minInterval, dailyCap, chatDays, caseDays, securityDays, breaks;
-    final boolean securityEnforce,webEnabled;
+    final boolean securityEnforce,webEnabled,autoBan,autoChunk;
+    final int commandLimit,spawnLimit,neighborLimit,minMspt,quarantineSeconds;
+    final String recoveryQueue,recoveryWorld,recoveryIdentity;
+    final tw.chatguard.core.RecoveryScope recoveryScope;
     final int webPort;
     final String webTokenEnv;
     final List<String> local;
@@ -41,6 +44,17 @@ final class NativeSettings {
         dailyCap=n("api.daily-request-limit",5000,1,1000000);
         chatDays=n("retention.chat-days",7,1,90);caseDays=n("retention.case-days",30,21,365);securityDays=n("retention.security-days",90,7,365);
         securityEnforce=Boolean.parseBoolean(s("security.enforce","false"));breaks=n("security.breaks-per-10s",120,10,10000);
+        commandLimit=n("security.commands-per-10s",30,5,1000);
+        spawnLimit=n("security.spawn-per-chunk-per-second",100,10,10000);
+        neighborLimit=n("security.neighbor-per-chunk-per-second",800,100,100000);
+        quarantineSeconds=n("security.quarantine-seconds",120,10,600);
+        minMspt=n("security.recovery.min-mspt",75,55,10000);
+        autoBan=Boolean.parseBoolean(s("security.auto-ban-confirmed-abuse","false"));
+        autoChunk=Boolean.parseBoolean(s("security.recovery.auto-queue-corroborated","false"));
+        recoveryQueue=s("security.recovery.queue","");recoveryWorld=s("security.recovery.overworld-key","");
+        recoveryIdentity=s("security.recovery.overworld-identity","");
+        recoveryScope=new tw.chatguard.core.RecoveryScope(Arrays.asList(s("security.recovery.allow-rectangles","").split(";")),Arrays.asList(s("security.recovery.protect-rectangles","").split(";")));
+        if(!recoveryQueue.isBlank()){if(!recoveryWorld.matches("[A-Za-z0-9_.-]{1,64}"))throw new IllegalArgumentException("recovery world key required");UUID.fromString(recoveryIdentity);}
         webEnabled=Boolean.parseBoolean(s("web.enabled","false"));webPort=n("web.port",8765,1024,65535);
         webTokenEnv=s("web.token-env","AI_CHATGUARD_WEB_TOKEN");
         List<String> words=new ArrayList<>();

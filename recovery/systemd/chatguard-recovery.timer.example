@@ -1,0 +1,10 @@
+[Unit]
+Description=Check authorized ChatGuard queue and optional watchdog
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=30s
+Unit=chatguard-recovery.service
+
+[Install]
+WantedBy=timers.target

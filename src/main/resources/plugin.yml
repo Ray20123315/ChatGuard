@@ -8,7 +8,13 @@ commands:
     description: 聊天管理中心
     aliases: [cg]
     usage: /chatguard
+  cgsecurity:
+    description: Trusted local console security evidence and offline repair queue
+    usage: /cgsecurity
 permissions:
   chatguard.admin:
     description: 管理審查案件及安全事件
+    default: op
+  chatguard.security.exempt:
+    description: Exemption from automated repeated-abuse ban (not rate limits)
     default: op

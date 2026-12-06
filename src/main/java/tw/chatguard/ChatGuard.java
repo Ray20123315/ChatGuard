@@ -46,15 +46,17 @@ public final class ChatGuard extends JavaPlugin implements Listener {
             jobs=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(256),r->{Thread t=new Thread(r,"AIChatGuard-storage");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
             requests=new Semaphore(settings.concurrency,true);ai=new AiClient(store,settings.dailyCap);menus=new Menus(this);security=new SecurityGuard(this);
             running=true;Bukkit.getPluginManager().registerEvents(this,this);Bukkit.getPluginManager().registerEvents(menus,this);Bukkit.getPluginManager().registerEvents(security,this);
+            Objects.requireNonNull(getCommand("cgsecurity")).setExecutor((sender,cmd,label,args)->security.trustedCommand(sender,args));
             Objects.requireNonNull(getCommand("chatguard")).setExecutor(menus);Objects.requireNonNull(getCommand("chatguard")).setTabCompleter(menus);
             Bukkit.getScheduler().runTaskTimer(this,()->work(()->store.cleanup(System.currentTimeMillis(),settings.chatDays,settings.caseDays,settings.securityDays)),20L,20L*60*30);
             Bukkit.getScheduler().runTaskTimer(this,()->work(()->{
                 if(network!=null)network.pulse();
+                security.pulse();
                 Set<UUID> banned=store.bannedPlayers();
                 main(()->{for(Player p:Bukkit.getOnlinePlayers())if(banned.contains(p.getUniqueId()))p.kick(Component.text("ChatGuard：安全封鎖中"));});
             }),20L,40L);
             if(getConfig().getBoolean("web.enabled")){try{web=new WebPanel(store,Settings.range(getConfig(),"web.port",8765,1024,65535),getConfig().getString("web.token-env","AI_CHATGUARD_WEB_TOKEN"),getLogger()::info);web.start();}catch(Exception ex){if(web!=null)web.close();web=null;getLogger().warning("Optional Web dashboard unavailable; check local port and token.");}}
-            getLogger().info("Started in "+settings.mode+"; primary configured="+settings.primary.configured()+", review configured="+settings.review.configured()+". Destructive world repair is disabled in this build.");
+            getLogger().info("Started in "+settings.mode+"; primary configured="+settings.primary.configured()+", review configured="+settings.review.configured()+". World repair is offline and requires a separately authorized recovery supervisor.");
         }catch(Exception e){getLogger().severe("Startup failed: "+e.getClass().getSimpleName()+": check configuration/dependencies; plugin disabled.");Bukkit.getPluginManager().disablePlugin(this);}
     }
     private void saveIfAbsent(String name){if(!getDataFolder().toPath().resolve(name).toFile().exists())saveResource(name,false);}
@@ -62,7 +64,7 @@ public final class ChatGuard extends JavaPlugin implements Listener {
     interface Job {void run()throws Exception;}
     interface Query<T>{T get()throws Exception;}
     void main(Runnable r){if(!running)return;try{if(Bukkit.isPrimaryThread())r.run();else Bukkit.getScheduler().runTask(this,()->{if(running)r.run();});}catch(IllegalStateException ignored){}}
-    void work(Job j){if(!running)return;try{jobs.execute(()->{try{j.run();}catch(Exception e){getLogger().warning("Background operation failed: "+e.getClass().getSimpleName());}});}catch(RejectedExecutionException e){getLogger().warning("Background queue full; operation not recorded");}}
+    boolean work(Job j){if(!running)return false;try{jobs.execute(()->{try{j.run();}catch(Exception e){getLogger().warning("Background operation failed: "+e.getClass().getSimpleName());}});return true;}catch(RejectedExecutionException e){getLogger().warning("Background queue full; operation not recorded");return false;}}
     <T>void query(Player p,Query<T> q,Consumer<T> onSuccess){UUID id=p.getUniqueId();if(!running)return;try{jobs.execute(()->{try{T value=q.get();main(()->{Player live=Bukkit.getPlayer(id);if(live!=null&&live.isOnline())onSuccess.accept(value);});}catch(Exception e){main(()->{Player live=Bukkit.getPlayer(id);if(live!=null)tell(live,e instanceof IllegalArgumentException?e.getMessage():"操作失敗，請聯絡管理員。",NamedTextColor.RED);});}});}catch(RejectedExecutionException e){tell(p,"系統忙碌，請稍後重試。",NamedTextColor.YELLOW);}}
     static void tell(Player p,String message,NamedTextColor color){p.sendMessage(Component.text("[ChatGuard] ",NamedTextColor.AQUA).append(Component.text(message,color)));}
     private void tell(UUID id,String message,NamedTextColor color){main(()->{Player p=Bukkit.getPlayer(id);if(p!=null)tell(p,message,color);});}

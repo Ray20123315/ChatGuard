@@ -29,6 +29,10 @@ abstract class NativeChatMixin implements NativeChatHook {
             finally{chatguard$approved=null;}
         });
     }
+    @Inject(method="performUnsignedChatCommand",at=@At("HEAD"),cancellable=true,require=0)
+    private void chatguard$command(String command,CallbackInfo ci){
+        if(!NativeGuard.allowCommand(player,command))ci.cancel();
+    }
     @Inject(method="sendPlayerChatMessage",at=@At("TAIL"))
     private void chatguard$delivery(PlayerChatMessage message,ChatType.Bound type,CallbackInfo ci){
         NativeGuard.delivered(player,message);

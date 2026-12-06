@@ -16,6 +16,6 @@ public final class FabricChatGuard implements DedicatedServerModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->NativeGuard.joined(handler.player));
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->NativeGuard.left(handler.player));
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->NativeGuard.register(dispatcher));
-        PlayerBlockBreakEvents.BEFORE.register((world,player,pos,state,entity)->!(player instanceof ServerPlayer sp)||NativeGuard.allowBreak(sp,pos.toString()));
+        PlayerBlockBreakEvents.BEFORE.register((world,player,pos,state,entity)->!(player instanceof ServerPlayer sp)||NativeGuard.allowBreak(sp,world,pos));
     }
 }

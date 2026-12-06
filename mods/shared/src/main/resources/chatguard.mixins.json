@@ -4,7 +4,8 @@
   "package": "tw.chatguard.mod.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "NativeChatMixin"
+    "NativeChatMixin",
+    "NativeWorldMixin"
   ],
   "injectors": {
     "defaultRequire": 1

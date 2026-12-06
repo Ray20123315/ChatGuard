@@ -1,12 +1,12 @@
 group = 'tw.chatguard'
-version = '0.3.1-dev'
+version = '0.4.0-dev'
 def repoRoot = file('../..')
 sourceSets {
     main {
         java {
             srcDir repoRoot.toPath().resolve('src/main/java').toFile()
             srcDir '../shared/src/main/java'
-            include 'tw/chatguard/core/**', 'tw/chatguard/AiClient.java', 'tw/chatguard/NativeGuard.java', 'tw/chatguard/NativeSettings.java', 'tw/chatguard/WebPanel.java', 'tw/chatguard/mod/**'
+            include 'tw/chatguard/core/**', 'tw/chatguard/AiClient.java', 'tw/chatguard/NativeGuard.java', 'tw/chatguard/NativeSettings.java', 'tw/chatguard/NativeDefense.java', 'tw/chatguard/WebPanel.java', 'tw/chatguard/mod/**'
         }
     }
     test {
@@ -46,3 +46,10 @@ tasks.named('check') { dependsOn coreTest, storeTest, nativeSettingsTest }
     mainClass = 'tw.chatguard.core.NetworkTest'
 }
 tasks.named('check') { dependsOn networkTest }
+
+tasks.register('securityTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'tw.chatguard.core.SecurityTest'
+}
+tasks.named('check') { dependsOn securityTest }

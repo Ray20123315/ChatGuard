@@ -1,0 +1,9 @@
+[Unit]
+Description=ChatGuard offline recovery supervisor (review and restrict permissions before installing)
+
+[Service]
+Type=oneshot
+User=REPLACE_WITH_RESTRICTED_SERVICE_ACCOUNT
+ExecStart=/usr/bin/python3 /opt/chatguard/recovery/chunk_recovery.py --config /etc/chatguard/survival-recovery.json supervise
+TimeoutStartSec=600
+NoNewPrivileges=true

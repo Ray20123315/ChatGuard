@@ -8,6 +8,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.PlayerChatMessage;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
 import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
@@ -40,7 +42,9 @@ public final class NativeGuard implements AutoCloseable {
     private final Set<UUID> pending=ConcurrentHashMap.newKeySet(),banned=ConcurrentHashMap.newKeySet();
     private final Object banMutationLock=new Object();
     private WebPanel web;
-    private final WindowLimiter<UUID> chatRate=new WindowLimiter<>(10000),noticeRate=new WindowLimiter<>(10000),commands=new WindowLimiter<>(10000),breakRate=new WindowLimiter<>(10000),incidentRate=new WindowLimiter<>(10000);
+    private NativeDefense defense;
+    private final java.util.concurrent.atomic.AtomicBoolean pulsePending=new java.util.concurrent.atomic.AtomicBoolean();
+    private final WindowLimiter<UUID> chatRate=new WindowLimiter<>(10000),noticeRate=new WindowLimiter<>(10000),commands=new WindowLimiter<>(10000);
     private volatile boolean running=true;
 
     public static void start(MinecraftServer server,Path dir){
@@ -66,12 +70,19 @@ public final class NativeGuard implements AutoCloseable {
         workers=new ThreadPoolExecutor(cfg.concurrent+2,cfg.concurrent+2,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(128),r->{Thread t=new Thread(r,"ChatGuard-native-worker");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
         cleanup=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"ChatGuard-retention");t.setDaemon(true);return t;});
         cleanup.scheduleWithFixedDelay(()->submit(()->store.cleanup(System.currentTimeMillis(),cfg.chatDays,cfg.caseDays,cfg.securityDays)),0,30,TimeUnit.MINUTES);
-        cleanup.scheduleWithFixedDelay(()->submit(()->{
+        defense=new NativeDefense(this,server,cfg);
+        cleanup.scheduleWithFixedDelay(()->{
+            if(!running||!pulsePending.compareAndSet(false,true))return;
+            server.execute(()->{if(!running){pulsePending.set(false);return;}
+                if(!submit(()->{try{
             if(network!=null)network.pulse();
+            defense.pulse();
             Set<UUID> snapshot;
             synchronized(banMutationLock){snapshot=store.bannedPlayers();banned.addAll(snapshot);banned.removeIf(u->!snapshot.contains(u));}
-            server.execute(()->{if(!running)return;for(ServerPlayer p:server.getPlayerList().getPlayers())if(banned.contains(p.getUUID()))p.connection.disconnect(Component.literal("ChatGuard：安全封鎖中"));});
-        }),0,2,TimeUnit.SECONDS);
+            server.execute(()->{if(!running)return;for(ServerPlayer p:List.copyOf(server.getPlayerList().getPlayers()))if(banned.contains(p.getUUID()))p.connection.disconnect(Component.literal("ChatGuard：安全封鎖中"));});
+        }finally{pulsePending.set(false);}}))pulsePending.set(false);
+            });
+        },0,2,TimeUnit.SECONDS);
         if(cfg.webEnabled){try{web=new WebPanel(store,cfg.webPort,cfg.webTokenEnv,LOG::info);web.start();}catch(Exception e){if(web!=null)web.close();web=null;LOG.warning("Optional loopback dashboard unavailable");}}
     }
     private static void copy(Path dir,String file)throws Exception{
@@ -81,8 +92,8 @@ public final class NativeGuard implements AutoCloseable {
             Files.copy(in,path);
         }
     }
-    @FunctionalInterface private interface Job{void run()throws Exception;}
-    private boolean submit(Job job){
+    @FunctionalInterface interface Job{void run()throws Exception;}
+    boolean submit(Job job){
         if(!running)return false;
         try{workers.execute(()->{try{job.run();}catch(Exception e){LOG.warning("Background operation failed: "+e.getClass().getSimpleName());}});return true;}
         catch(RejectedExecutionException e){return false;}
@@ -90,7 +101,7 @@ public final class NativeGuard implements AutoCloseable {
     private boolean live(ServerPlayer p){return running&&server.getPlayerList().getPlayer(p.getUUID())==p&&!p.hasDisconnected();}
     private void main(ServerPlayer p,Runnable action){if(running)server.execute(()->{if(live(p))action.run();});}
     private static void tell(ServerPlayer p,String text){p.sendSystemMessage(Component.literal("[ChatGuard] "+text));}
-    private void notice(ServerPlayer p,String text){if(noticeRate.hit(p.getUUID(),System.currentTimeMillis(),2500,1)==WindowLimiter.Result.ALLOW)main(p,()->tell(p,text));}
+    void notice(ServerPlayer p,String text){if(noticeRate.hit(p.getUUID(),System.currentTimeMillis(),2500,1)==WindowLimiter.Result.ALLOW)main(p,()->tell(p,text));}
     public static boolean isAdmin(ServerPlayer p){NativeGuard g=instance;return g!=null&&g.cfg.admins.contains(p.getUUID());}
     public static String termsVersion(){NativeGuard g=instance;return g==null?"unavailable":g.cfg.version;}
     public static List<String> termsLines(){return NativeSettings.TERMS;}
@@ -186,15 +197,36 @@ public final class NativeGuard implements AutoCloseable {
             d.viewers.add(recipient.getUUID().toString());
     }
     /** Local block-break burst detector; never attributes redstone/TPS to the nearest player. */
-    public static boolean allowBreak(ServerPlayer p,String location){
+    public static boolean allowCommand(ServerPlayer p,String command){
+        NativeGuard g=instance;return g==null||g.defense.allowCommand(p,command);
+    }
+    public static boolean allowSpawn(ServerLevel level,BlockPos pos){
+        NativeGuard g=instance;return g==null||g.defense.allowWorld(level,pos,"ENTITY_SPAWN_RATE");
+    }
+    public static boolean allowNeighbor(ServerLevel level,BlockPos pos){
+        NativeGuard g=instance;return g==null||g.defense.allowWorld(level,pos,"NEIGHBOR_UPDATE_RATE");
+    }
+    public static boolean allowBreak(ServerPlayer p,Object world,BlockPos pos){
         NativeGuard g=instance;if(g==null)return true;
-        UUID id=p.getUUID();if(g.banned.contains(id))return false;long now=System.currentTimeMillis();
-        if(g.breakRate.hit(id,now,10000,g.cfg.breaks)==WindowLimiter.Result.ALLOW)return true;
-        if(g.incidentRate.hit(id,now,30000,1)==WindowLimiter.Result.ALLOW){
-            g.submit(()->g.store.incident("BLOCK_BREAK_RATE",id.toString(),location,"Observed block-break burst; attribution is not proof of malicious intent",now));
-            g.notice(p,g.cfg.securityEnforce?"破壞方塊速度過高，已暫時限流。":"偵測到高頻方塊操作，僅記錄。");
+        return g.defense.allowBlock(p,world,pos);
+    }
+    boolean isBanned(UUID id){return banned.contains(id);}
+    void incident(String type,String subject,String location,String detail){
+        submit(()->store.incident(type,subject,location,detail,System.currentTimeMillis()));
+    }
+    boolean persistVerifiedBan(UUID id,String source,String evidence){
+        return submit(()->{boolean fresh;synchronized(banMutationLock){
+            fresh=store.verifiedBan(id.toString(),source,UUID.randomUUID().toString(),"",evidence,System.currentTimeMillis());
+            if(fresh)banned.add(id);
         }
-        return !g.cfg.securityEnforce;
+        if(fresh)server.execute(()->{ServerPlayer p=server.getPlayerList().getPlayer(id);if(p!=null&&banned.contains(id))p.connection.disconnect(Component.literal("ChatGuard：持續濫用安全限制，已封鎖。"));});
+        });
+    }
+    boolean queueRepair(RecoveryQueue q,String world,UUID identity,int x,int z,String kind,String evidence,Runnable finish,Runnable failed){
+        return submit(()->{boolean ok=false;try{
+            long incident=store.incident("CHUNK_REPAIR_REQUEST","",identity+":"+x+","+z,kind+" | "+evidence,System.currentTimeMillis());
+            q.enqueue(world,identity,x,z,kind,"incident="+incident+" "+evidence);ok=true;
+        }finally{boolean committed=ok;server.execute(()->{if(committed)finish.run();else failed.run();});}});
     }
     public static void register(CommandDispatcher<CommandSourceStack> d){
         d.register(Commands.literal("cg").executes(c->{command(c.getSource().getPlayerOrException(),"");return 1;})
@@ -227,6 +259,7 @@ public final class NativeGuard implements AutoCloseable {
                     case "review"->{requireAdmin(admin);need(a,2);var c=store.get(Long.parseLong(a[1]));if(c==null)throw new IllegalArgumentException("案件不存在");if(!capacity.tryAcquire())throw new IllegalArgumentException("審查佇列已滿");Decision result;try{result=ai.classify(cfg.review,reviewPrompt,c.text(),System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(cfg.timeout));}finally{capacity.release();}store.audit(now,actor,"AI_REVIEW",a[1],result.toString());main(p,()->tell(p,"AI 複核建議（不自動改判）："+result));}
                     case "resolve"->{requireAdmin(admin);need(a,4);if(!Set.of("uphold","revoke").contains(a[2]))throw new IllegalArgumentException("請輸入 uphold 或 revoke");store.resolve(Long.parseLong(a[1]),a[2].equals("uphold"),actor,a[3],cfg.points,cfg.mode,now);main(p,()->tell(p,"案件已裁決。"));}
                     case "stats"->{requireAdmin(admin);var s=store.stats(now);main(p,()->tell(p,"今日訊息 "+s.messages()+"、攔截 "+s.blocked()+"、未確認 "+s.uncertain()+"、待處理 "+s.pending()+"、API "+s.requests()+" 次、錯誤 "+s.errors()+" 次、估計費用 US$"+s.estimatedUsd()));}
+                    case "repairchunk"->{requireAdmin(admin);String[] b=raw.split(" ",4);need(b,4);int x=Integer.parseInt(b[1]),z=Integer.parseInt(b[2]);main(p,()->{try{defense.confirmChunk(x,z,b[3]);tell(p,"已要求隔離及離線修復；仍須確認佇列及備份。");}catch(RuntimeException e){tell(p,e.getMessage());}});}
                     case "incidents"->{requireAdmin(admin);var list=store.incidents();main(p,()->{for(var i:list)tell(p,"#"+i.id()+" "+i.type()+" "+i.subject()+" "+i.location()+" "+i.state());});}
                     case "confirmattack"->{requireAdmin(admin);String[] b=raw.split(" ",3);need(b,3);UUID targetId;synchronized(banMutationLock){targetId=UUID.fromString(store.confirmAttack(Long.parseLong(b[1]),actor,b[2],now));banned.add(targetId);}server.execute(()->{if(!running)return;ServerPlayer victim=server.getPlayerList().getPlayer(targetId);if(victim!=null&&banned.contains(targetId))victim.connection.disconnect(Component.literal("ChatGuard：管理員已確認安全事件"));if(live(p))tell(p,"已保存封鎖。");});}
                     case "unban"->{requireAdmin(admin);String[] b=raw.split(" ",3);need(b,3);UUID target=UUID.fromString(b[1]);synchronized(banMutationLock){store.unban(target.toString(),actor,b[2],now);banned.remove(target);}main(p,()->tell(p,"已解除 ChatGuard 安全封鎖（若存在）。"));}

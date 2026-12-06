@@ -1,0 +1,32 @@
+{
+  "enabled": false,
+  "queue": "/srv/chatguard/recovery-queue",
+  "backup": "/srv/chatguard/recovery-backups",
+  "automatic_supervisor": false,
+  "systemd_unit": "minecraft-survival.service",
+  "reset_cooldown_seconds": 3600,
+  "worlds": {
+    "world": {
+      "identity": "00000000-0000-0000-0000-000000000000",
+      "root": "/srv/minecraft/survival/world",
+      "dimension": ".",
+      "data_version": "replace-with-exact-server-version",
+      "allow_reset": false,
+      "allow_corroborated": false,
+      "allow": [],
+      "protect": [
+        [
+          -4,
+          -4,
+          4,
+          4
+        ]
+      ]
+    }
+  },
+  "watchdog": {
+    "enabled": false,
+    "stale_seconds": 120,
+    "cooldown_seconds": 600
+  }
+}

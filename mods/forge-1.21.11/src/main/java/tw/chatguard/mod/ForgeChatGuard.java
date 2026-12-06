@@ -20,5 +20,5 @@ public final class ForgeChatGuard {
         PlayerEvent.PlayerLoggedOutEvent.BUS.addListener(e->{if(e.getEntity() instanceof ServerPlayer p)NativeGuard.left(p);});
         BlockEvent.BreakEvent.BUS.addListener(ForgeChatGuard::onBreak);
     }
-    private static boolean onBreak(BlockEvent.BreakEvent e){return e.getPlayer() instanceof ServerPlayer p&&!NativeGuard.allowBreak(p,e.getPos().toString());}
+    private static boolean onBreak(BlockEvent.BreakEvent e){return e.getPlayer() instanceof ServerPlayer p&&!NativeGuard.allowBreak(p,e.getLevel(),e.getPos());}
 }

@@ -38,6 +38,7 @@ public final class Store implements AutoCloseable {
             s.execute("CREATE TABLE IF NOT EXISTS network_policy(id INTEGER PRIMARY KEY CHECK(id=1),fingerprint TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS network_nodes(node TEXT PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS chat_leases(player TEXT PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL)");
+            s.execute("CREATE TABLE IF NOT EXISTS verified_security_events(source TEXT NOT NULL,event_id TEXT NOT NULL,player TEXT NOT NULL,incident INTEGER NOT NULL,PRIMARY KEY(source,event_id))");
         } catch(SQLException e) { db.close(); throw e; }
     }
     private int update(String sql,Object... args) throws SQLException {
@@ -197,6 +198,26 @@ public final class Store implements AutoCloseable {
             try{UUID.fromString(subject);}catch(IllegalArgumentException e){throw new IllegalArgumentException("事件沒有已識別的行為者，不可封鎖");}
             update("INSERT INTO security_bans VALUES(?,?,?,?,?) ON CONFLICT(player) DO UPDATE SET incident=excluded.incident,reason=excluded.reason,at=excluded.at,actor=excluded.actor",subject,id,reason,now,admin);
             update("UPDATE incidents SET state='CONFIRMED' WHERE id=?",id);audit0(now,admin,"SECURITY_BAN",subject,"incident="+id+" "+reason);return subject;});
+    }
+    /** A trusted server/console detector has already confirmed the rule or attack. Replays never re-ban. */
+    public synchronized boolean verifiedBan(String player,String source,String eventId,String location,String evidence,long now)throws SQLException {
+        UUID.fromString(player);UUID.fromString(eventId);
+        if(source==null||!source.matches("[A-Za-z0-9_.-]{1,64}")||evidence==null||evidence.isBlank()||evidence.length()>2048||location==null||location.length()>256)
+            throw new IllegalArgumentException("invalid trusted security evidence");
+        return tx(()->{
+            try(PreparedStatement p=db.prepareStatement("SELECT player FROM verified_security_events WHERE source=? AND event_id=?")){
+                bind(p,source,eventId);try(ResultSet r=p.executeQuery()){if(r.next()){
+                    if(!player.equals(r.getString(1)))throw new IllegalArgumentException("security event ID collision");
+                    return false;
+                }}
+            }
+            update("INSERT INTO incidents(type,subject,location,detail,at,state) VALUES('VERIFIED_SECURITY_ABUSE',?,?,?,?,'CONFIRMED')",player,location,source+" | "+evidence,now);
+            long incident=number("SELECT last_insert_rowid()");
+            update("INSERT INTO verified_security_events VALUES(?,?,?,?)",source,eventId,player,incident);
+            update("INSERT INTO security_bans VALUES(?,?,?,?,?) ON CONFLICT(player) DO UPDATE SET incident=excluded.incident,reason=excluded.reason,at=excluded.at,actor=excluded.actor",player,incident,evidence,now,source);
+            audit0(now,source,"SECURITY_BAN",player,"incident="+incident+" "+evidence);
+            return true;
+        });
     }
     public synchronized boolean unban(String player,String admin,String reason,long now)throws SQLException {
         return tx(()->{boolean removed=update("DELETE FROM security_bans WHERE player=?",player)>0;if(removed)audit0(now,admin,"SECURITY_UNBAN",player,reason);return removed;});

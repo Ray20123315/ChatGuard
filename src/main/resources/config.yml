@@ -76,7 +76,16 @@ security:
   explosion-block-limit: 300
   quarantine-seconds: 120
   max-tracked-chunks: 4096
-  # spawn-radius-chunks 內禁止自動隔離；不自動刪除地圖。
+  auto-ban-confirmed-abuse: false # opt-in only after observing thresholds
+  recovery:
+    queue: '' # one private local queue per backend
+    worlds: [] # exact allowed Bukkit world names
+    protected-chunks: [] # entries UUID:x,z; offline area allowlist is also mandatory
+    allow-rectangles: [] # world:minX,minZ,maxX,maxZ, in chunk coordinates
+    protect-rectangles: [] # same format; always takes priority
+    auto-queue-corroborated: false
+    min-mspt: 75
+  # spawn-radius-chunks 內禁止自動隔離；重置由離線修復工具處理。
   spawn-radius-chunks: 4
 
 # Only enable for trusted processes sharing one local disk (not NFS).

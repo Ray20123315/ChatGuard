@@ -28,7 +28,7 @@ public final class VelocityGuard {
     private final ThreadPoolExecutor io=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(128),r->{Thread t=new Thread(r,"ChatGuard-proxy-io");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
     private final ScheduledExecutorService monitor=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"ChatGuard-proxy-health");t.setDaemon(true);return t;});
-    private volatile boolean enabled=true,stopping;
+    private volatile boolean enabled=true,stopping,acceptEvidence;
     private Path database;
     private Store store;
     private long previousError;
@@ -44,7 +44,7 @@ public final class VelocityGuard {
             try(var in=Files.newBufferedReader(cfg,StandardCharsets.UTF_8)){p.load(in);}
             String active=p.getProperty("enabled","false").trim();
             if(!Set.of("true","false").contains(active))throw new IllegalArgumentException("invalid enabled");
-            enabled=Boolean.parseBoolean(active);
+            enabled=Boolean.parseBoolean(active);acceptEvidence=Boolean.parseBoolean(p.getProperty("security.accept-trusted-evidence","false"));
             if(enabled){
                 String shared=p.getProperty("network.shared-db","").trim();
                 if(shared.isBlank())throw new IllegalArgumentException("shared-db required");
@@ -56,7 +56,16 @@ public final class VelocityGuard {
             @Override public void execute(Invocation inv){
                 if(!hasPermission(inv))return;
                 try{io.execute(()->{
-                    try{inv.source().sendMessage(Component.text("ChatGuard enabled="+enabled+"; ready backends="+(enabled?db().readyNodes(System.currentTimeMillis()):Set.of())));}
+                    try{
+                        String[] a=inv.arguments();
+                        if(a.length>=5&&a[0].equals("confirm-attack")){
+                            if(!enabled||!acceptEvidence||inv.source()!=proxy.getConsoleCommandSource())throw new IllegalArgumentException("trusted local console confirmation is disabled");
+                            String player=UUID.fromString(a[1]).toString(),eventId=UUID.fromString(a[3]).toString();
+                            boolean fresh=db().verifiedBan(player,a[2],eventId,"",String.join(" ",Arrays.copyOfRange(a,4,a.length)),System.currentTimeMillis());
+                            if(fresh)proxy.getPlayer(UUID.fromString(player)).ifPresent(p->p.disconnect(message("確認安全事件，已封鎖。")));
+                            inv.source().sendMessage(Component.text(fresh?"Verified security event persisted.":"Duplicate event ignored."));
+                        }else inv.source().sendMessage(Component.text("ChatGuard enabled="+enabled+"; ready backends="+(enabled?db().readyNodes(System.currentTimeMillis()):Set.of())));
+                    }
                     catch(Exception ex){inv.source().sendMessage(Component.text("ChatGuard shared database unavailable."));}
                 });}catch(RejectedExecutionException ex){inv.source().sendMessage(Component.text("ChatGuard busy."));}
             }
