@@ -1,0 +1,38 @@
+name: Build and verify Purpur targets
+on:
+  push:
+    branches: [main, 'dev/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mc: '1.21.11'
+            java: '21'
+          - mc: '26.3'
+            java: '25'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.1.0'
+      - name: Compile, test and package
+        run: gradle --no-daemon clean check shadowJar -PmcVersion=${{ matrix.mc }}
+      - name: Upload development JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIChatGuard-${{ matrix.mc }}-dev
+          path: |
+            build/libs/AIChatGuard-${{ matrix.mc }}-*.jar
+            !build/libs/*-thin.jar
+          if-no-files-found: error
