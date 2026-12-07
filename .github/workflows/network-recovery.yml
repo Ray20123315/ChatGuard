@@ -1,7 +1,7 @@
 name: Verify network and recovery
 on:
   push:
-    branches: ['dev/network-recovery']
+    branches: ['main', 'dev/network-recovery']
   pull_request:
     paths: ['src/**','mods/**','velocity/**','recovery/**','tools/web/**','.github/workflows/network-recovery.yml']
   workflow_dispatch:
