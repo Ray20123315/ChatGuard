@@ -20,7 +20,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import tw.chatguard.core.*;
 
-@Plugin(id="chatguard",name="AIChatGuard Velocity",version="0.4.0-dev",description="Shared ChatGuard bans and backend readiness gate")
+@Plugin(id="chatguard",name="AIChatGuard Velocity",version="0.4.2-dev",description="Shared ChatGuard bans and backend readiness gate")
 public final class VelocityGuard {
     private final ProxyServer proxy;
     private final Logger log;
@@ -58,7 +58,14 @@ public final class VelocityGuard {
                 try{io.execute(()->{
                     try{
                         String[] a=inv.arguments();
-                        if(a.length>=5&&a[0].equals("confirm-attack")){
+                        if(a.length>=5&&(a[0].equals("confirm-item")||a[0].equals("confirm-lag-machine"))){
+                            if(!enabled||!acceptEvidence||inv.source()!=proxy.getConsoleCommandSource())throw new IllegalArgumentException("trusted local console confirmation is disabled");
+                            String player=UUID.fromString(a[1]).toString(),event=UUID.fromString(a[3]).toString();
+                            SecurityViolation type=a[0].equals("confirm-item")?SecurityViolation.ILLEGAL_ITEM_CREATION:SecurityViolation.LAG_MACHINE_CREATION;
+                            var result=db().verifiedTimedBan(player,a[2],event,type,"",String.join(" ",Arrays.copyOfRange(a,4,a.length)),System.currentTimeMillis());
+                            if(result.fresh())proxy.getPlayer(UUID.fromString(player)).ifPresent(p->p.disconnect(message("確認安全違規，已累加封禁。")));
+                            inv.source().sendMessage(Component.text(result.fresh()?"Confirmed timed ban until "+result.until():"Duplicate event ignored."));
+                        }else if(a.length>=5&&a[0].equals("confirm-attack")){
                             if(!enabled||!acceptEvidence||inv.source()!=proxy.getConsoleCommandSource())throw new IllegalArgumentException("trusted local console confirmation is disabled");
                             String player=UUID.fromString(a[1]).toString(),eventId=UUID.fromString(a[3]).toString();
                             boolean fresh=db().verifiedBan(player,a[2],eventId,"",String.join(" ",Arrays.copyOfRange(a,4,a.length)),System.currentTimeMillis());
@@ -95,7 +102,7 @@ public final class VelocityGuard {
         Runnable deny=()->e.setResult(ResultedEvent.ComponentResult.denied(message("無法驗證跨服安全狀態，請稍後重試。")));
         return gate(()->{
             try{
-                if(db().banned(e.getPlayer().getUniqueId().toString()))e.setResult(ResultedEvent.ComponentResult.denied(message("安全封鎖中，請聯絡管理員。")));
+                long until=db().banUntil(e.getPlayer().getUniqueId().toString(),System.currentTimeMillis());if(until>0)e.setResult(ResultedEvent.ComponentResult.denied(message(until==Long.MAX_VALUE?"安全封鎖中，請聯絡管理員。":"安全封禁至 "+java.time.Instant.ofEpochMilli(until).atZone(Policy.ZONE))));
             }catch(Exception ex){invalidate();deny.run();}
         },deny);
     }

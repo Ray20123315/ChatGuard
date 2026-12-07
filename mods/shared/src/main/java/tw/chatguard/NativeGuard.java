@@ -43,6 +43,7 @@ public final class NativeGuard implements AutoCloseable {
     private final Object banMutationLock=new Object();
     private WebPanel web;
     private NativeDefense defense;
+    private NativeIllegalItems items;
     private final java.util.concurrent.atomic.AtomicBoolean pulsePending=new java.util.concurrent.atomic.AtomicBoolean();
     private final WindowLimiter<UUID> chatRate=new WindowLimiter<>(10000),noticeRate=new WindowLimiter<>(10000),commands=new WindowLimiter<>(10000);
     private volatile boolean running=true;
@@ -71,9 +72,11 @@ public final class NativeGuard implements AutoCloseable {
         cleanup=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"ChatGuard-retention");t.setDaemon(true);return t;});
         cleanup.scheduleWithFixedDelay(()->submit(()->store.cleanup(System.currentTimeMillis(),cfg.chatDays,cfg.caseDays,cfg.securityDays)),0,30,TimeUnit.MINUTES);
         defense=new NativeDefense(this,server,cfg);
+        items=new NativeIllegalItems(this,server,cfg);
         cleanup.scheduleWithFixedDelay(()->{
             if(!running||!pulsePending.compareAndSet(false,true))return;
             server.execute(()->{if(!running){pulsePending.set(false);return;}
+                items.sweep();
                 if(!submit(()->{try{
             if(network!=null)network.pulse();
             defense.pulse();
@@ -112,6 +115,7 @@ public final class NativeGuard implements AutoCloseable {
             p.connection.disconnect(Component.literal("ChatGuard：安全封鎖中，請聯絡管理員。"));
             g.submit(()->g.store.audit(System.currentTimeMillis(),id,"JOIN_DENIED","",""));return;
         }
+        g.items.scan(p);
         tell(p,"聊天可能接受第三方 AI 審查；/cg 開啟管理中心。");
         if(!g.submit(()->g.store.audit(System.currentTimeMillis(),id,"JOIN","","")))LOG.warning("Join audit queue full");
     }
@@ -197,6 +201,25 @@ public final class NativeGuard implements AutoCloseable {
             d.viewers.add(recipient.getUUID().toString());
     }
     /** Local block-break burst detector; never attributes redstone/TPS to the nearest player. */
+    public static boolean allowCreativeItem(ServerPlayer p,net.minecraft.world.item.ItemStack stack,int slot){
+        NativeGuard g=instance;return g==null||g.items.creative(p,stack,slot);
+    }
+    public static boolean allowItemEntity(net.minecraft.world.entity.item.ItemEntity e){
+        NativeGuard g=instance;return g==null||g.items.allowEntity(e);
+    }
+    boolean persistItemBan(UUID id,String evidence,Runnable finish){
+        String source=network==null?"native-item":network.node(),event=UUID.randomUUID().toString();
+        return submit(()->{Store.TimedBan result=null;
+            try{synchronized(banMutationLock){
+                result=store.verifiedTimedBan(id.toString(),source,event,SecurityViolation.ILLEGAL_ITEM_CREATION,"","Novel illegal creative inventory submission; "+evidence,System.currentTimeMillis());
+                if(result.until()>0)banned.add(id);
+            }}finally{Store.TimedBan done=result;server.execute(()->{
+                finish.run();ServerPlayer p=server.getPlayerList().getPlayer(id);
+                if(done==null)LOG.warning("Illegal item sanction persistence failed; no completed ban claimed");
+                if(p!=null)p.connection.disconnect(Component.literal(done==null?"ChatGuard：非法物品提交已阻擋，安全紀錄暫時無法保存。":done.until()==Long.MAX_VALUE?"ChatGuard：安全封鎖中。":"ChatGuard：非法物品製造，封禁至 "+Instant.ofEpochMilli(done.until()).atZone(Policy.ZONE)));
+            });}
+        });
+    }
     public static boolean allowCommand(ServerPlayer p,String command){
         NativeGuard g=instance;return g==null||g.defense.allowCommand(p,command);
     }
@@ -261,6 +284,10 @@ public final class NativeGuard implements AutoCloseable {
                     case "stats"->{requireAdmin(admin);var s=store.stats(now);main(p,()->tell(p,"今日訊息 "+s.messages()+"、攔截 "+s.blocked()+"、未確認 "+s.uncertain()+"、待處理 "+s.pending()+"、API "+s.requests()+" 次、錯誤 "+s.errors()+" 次、估計費用 US$"+s.estimatedUsd()));}
                     case "repairchunk"->{requireAdmin(admin);String[] b=raw.split(" ",4);need(b,4);int x=Integer.parseInt(b[1]),z=Integer.parseInt(b[2]);main(p,()->{try{defense.confirmChunk(x,z,b[3]);tell(p,"已要求隔離及離線修復；仍須確認佇列及備份。");}catch(RuntimeException e){tell(p,e.getMessage());}});}
                     case "incidents"->{requireAdmin(admin);var list=store.incidents();main(p,()->{for(var i:list)tell(p,"#"+i.id()+" "+i.type()+" "+i.subject()+" "+i.location()+" "+i.state());});}
+                    case "confirm-item","confirm-lag-machine"->{requireAdmin(admin);String[] b=raw.split(" ",5);need(b,5);
+                        UUID id=UUID.fromString(b[1]);SecurityViolation type=b[0].equals("confirm-item")?SecurityViolation.ILLEGAL_ITEM_CREATION:SecurityViolation.LAG_MACHINE_CREATION;
+                        Store.TimedBan result;synchronized(banMutationLock){result=store.verifiedTimedBan(id.toString(),b[2],UUID.fromString(b[3]).toString(),type,"",b[4],now);if(result.until()>0)banned.add(id);}
+                        server.execute(()->{if(!running)return;ServerPlayer victim=server.getPlayerList().getPlayer(id);if(result.fresh()&&victim!=null&&banned.contains(id))victim.connection.disconnect(Component.literal("ChatGuard：確認安全違規，已累加封禁。"));if(live(p))tell(p,result.fresh()?"已保存累加安全封禁。":"重複事件，不追加處罰。");});}
                     case "confirmattack"->{requireAdmin(admin);String[] b=raw.split(" ",3);need(b,3);UUID targetId;synchronized(banMutationLock){targetId=UUID.fromString(store.confirmAttack(Long.parseLong(b[1]),actor,b[2],now));banned.add(targetId);}server.execute(()->{if(!running)return;ServerPlayer victim=server.getPlayerList().getPlayer(targetId);if(victim!=null&&banned.contains(targetId))victim.connection.disconnect(Component.literal("ChatGuard：管理員已確認安全事件"));if(live(p))tell(p,"已保存封鎖。");});}
                     case "unban"->{requireAdmin(admin);String[] b=raw.split(" ",3);need(b,3);UUID target=UUID.fromString(b[1]);synchronized(banMutationLock){store.unban(target.toString(),actor,b[2],now);banned.remove(target);}main(p,()->tell(p,"已解除 ChatGuard 安全封鎖（若存在）。"));}
                     default->main(p,()->tell(p,"未知操作，請使用 /cg。"));

@@ -56,14 +56,14 @@ jobs:
           with zipfile.ZipFile(jars[0]) as z:
               n=set(z.namelist())
               assert z.testzip() is None
-              assert 'tw/chatguard/core/NetworkSession.class' in n
+              assert {'tw/chatguard/core/NetworkSession.class','tw/chatguard/core/SecurityViolation.class','tw/chatguard/core/IllegalItemPolicy.class'} <= n
               if target=='velocity':
                   assert 'velocity-plugin.json' in n
                   assert 'tw/chatguard/velocity/VelocityGuard.class' in n
                   assert 'org/sqlite/JDBC.class' in n
               else:
                   assert {'web/index.html','web/dashboard.css','web/dashboard.js'} <= n
-                  assert 'tw/chatguard/NativeGuard.class' in n
+                  assert {'tw/chatguard/NativeGuard.class','tw/chatguard/NativeIllegalItems.class','tw/chatguard/mod/mixin/NativeItemPickupMixin.class'} <= n
                   assert 'tw/chatguard/mod/NativeChatHook.class' in n
                   assert any('sqlite-jdbc' in x and x.endswith('.jar') for x in n)
           out=pathlib.Path('verified-jars')

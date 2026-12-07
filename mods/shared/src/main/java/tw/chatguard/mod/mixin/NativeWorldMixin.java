@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Block;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,6 +17,7 @@ import tw.chatguard.NativeGuard;
 abstract class NativeWorldMixin {
     @Inject(method="addFreshEntity",at=@At("HEAD"),cancellable=true)
     private void chatguard$spawn(Entity entity,CallbackInfoReturnable<Boolean> ci){
+        if(entity instanceof ItemEntity item&&!NativeGuard.allowItemEntity(item)){ci.setReturnValue(false);return;}
         if(!(entity instanceof ServerPlayer)&&!NativeGuard.allowSpawn((ServerLevel)(Object)this,entity.blockPosition()))ci.setReturnValue(false);
     }
     // Optional because neighbor-update overloads differ across Minecraft generations.

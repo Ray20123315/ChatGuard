@@ -92,3 +92,24 @@ security:
 network:
   shared-db: ''
   server-id: '' # must equal the registered Velocity backend name
+
+# Opt in only on survival worlds with reviewed item rules.
+items:
+  enabled: false
+  worlds: [] # exact world names; exclude unrestricted creative worlds
+  auto-ban-creation: true
+  check-stack-size: true
+  check-enchantment-level: true
+  forbidden-ids:
+    - 'minecraft:command_block'
+    - 'minecraft:chain_command_block'
+    - 'minecraft:repeating_command_block'
+    - 'minecraft:command_block_minecart'
+    - 'minecraft:structure_block'
+    - 'minecraft:structure_void'
+    - 'minecraft:jigsaw'
+    - 'minecraft:barrier'
+    - 'minecraft:debug_stick'
+    - 'minecraft:light'
+    - 'minecraft:bedrock'
+  exempt-ids: [] # whole-item exceptions for custom survival recipes/items

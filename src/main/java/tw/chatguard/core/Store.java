@@ -41,6 +41,8 @@ public final class Store implements AutoCloseable {
             s.execute("CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,ref TEXT NOT NULL,note TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS incidents(id INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,subject TEXT NOT NULL,location TEXT NOT NULL,detail TEXT NOT NULL,at INTEGER NOT NULL,state TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS security_bans(player TEXT PRIMARY KEY,incident INTEGER NOT NULL,reason TEXT NOT NULL,at INTEGER NOT NULL,actor TEXT NOT NULL)");
+            s.execute("CREATE TABLE IF NOT EXISTS security_timed_bans(player TEXT PRIMARY KEY,incident INTEGER NOT NULL,reason TEXT NOT NULL,at INTEGER NOT NULL,actor TEXT NOT NULL,until_ms INTEGER NOT NULL)");
+            s.execute("CREATE INDEX IF NOT EXISTS security_timed_expiry ON security_timed_bans(until_ms)");
             s.execute("CREATE TABLE IF NOT EXISTS usage(day TEXT PRIMARY KEY,requests INTEGER NOT NULL DEFAULT 0,errors INTEGER NOT NULL DEFAULT 0,in_tokens INTEGER NOT NULL DEFAULT 0,out_tokens INTEGER NOT NULL DEFAULT 0,usd REAL NOT NULL DEFAULT 0)");
             s.execute("CREATE TABLE IF NOT EXISTS network_policy(id INTEGER PRIMARY KEY CHECK(id=1),fingerprint TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS network_nodes(node TEXT PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL)");
@@ -192,14 +194,41 @@ public final class Store implements AutoCloseable {
         return tx(()->{update("INSERT INTO incidents(type,subject,location,detail,at,state) VALUES(?,?,?,?,?,'OPEN')",type,subject,location,detail,now);long id=number("SELECT last_insert_rowid()");audit0(now,"SECURITY",type,Long.toString(id),location);return id;});
     }
     public synchronized List<Incident> incidents()throws SQLException{List<Incident> out=new ArrayList<>();try(Statement s=db.createStatement();ResultSet r=s.executeQuery("SELECT * FROM incidents ORDER BY id DESC LIMIT 45")){while(r.next())out.add(new Incident(r.getLong("id"),r.getString("type"),r.getString("subject"),r.getString("location"),r.getString("detail"),r.getLong("at"),r.getString("state")));}return out;}
-    public synchronized Set<UUID> bannedPlayers()throws SQLException {
+    public synchronized Set<UUID> bannedPlayers()throws SQLException{return bannedPlayers(System.currentTimeMillis());}
+    public synchronized Set<UUID> bannedPlayers(long now)throws SQLException{
         Set<UUID> out=new HashSet<>();
-        try(Statement s=db.createStatement();ResultSet r=s.executeQuery("SELECT player FROM security_bans")){
-            while(r.next())out.add(UUID.fromString(r.getString(1)));
+        try(PreparedStatement p=db.prepareStatement("SELECT player FROM security_bans UNION SELECT player FROM security_timed_bans WHERE until_ms>?")){
+            bind(p,now);try(ResultSet r=p.executeQuery()){while(r.next())out.add(UUID.fromString(r.getString(1)));}
         }
         return Set.copyOf(out);
     }
-    public synchronized boolean banned(String player)throws SQLException {return number("SELECT count(*) FROM security_bans WHERE player=?",player)>0;}
+    public synchronized long banUntil(String player,long now)throws SQLException{
+        return number("SELECT max(expiry) FROM (SELECT 9223372036854775807 AS expiry FROM security_bans WHERE player=? UNION ALL SELECT until_ms AS expiry FROM security_timed_bans WHERE player=? AND until_ms>?)",player,player,now);
+    }
+    public synchronized boolean banned(String player)throws SQLException{return banUntil(player,System.currentTimeMillis())>0;}
+    public record TimedBan(boolean fresh,long until){}
+    public synchronized TimedBan verifiedTimedBan(String player,String source,String eventId,SecurityViolation type,String location,String evidence,long now)throws SQLException{
+        UUID.fromString(player);UUID.fromString(eventId);Objects.requireNonNull(type);
+        if(now<0||source==null||!source.matches("[A-Za-z0-9_.-]{1,64}")||evidence==null||evidence.isBlank()||evidence.length()>2048||location==null||location.length()>256)
+            throw new IllegalArgumentException("invalid confirmed security evidence");
+        return tx(()->{
+            try(PreparedStatement p=db.prepareStatement("SELECT player FROM verified_security_events WHERE source=? AND event_id=?")){
+                bind(p,source,eventId);try(ResultSet r=p.executeQuery()){if(r.next()){
+                    if(!player.equals(r.getString(1)))throw new IllegalArgumentException("security event ID collision");
+                    return new TimedBan(false,banUntil(player,now));
+                }}
+            }
+            update("INSERT INTO incidents(type,subject,location,detail,at,state) VALUES(?,?,?,?,?,'CONFIRMED')",type.name(),player,location,source+" | "+evidence,now);
+            long incident=number("SELECT last_insert_rowid()");
+            update("INSERT INTO verified_security_events VALUES(?,?,?,?)",source,eventId,player,incident);
+            long previous=number("SELECT COALESCE(max(until_ms),0) FROM security_timed_bans WHERE player=?",player);
+            long until=SecurityViolation.extend(now,previous);
+            update("INSERT INTO security_timed_bans VALUES(?,?,?,?,?,?) ON CONFLICT(player) DO UPDATE SET incident=excluded.incident,reason=excluded.reason,at=excluded.at,actor=excluded.actor,until_ms=excluded.until_ms",
+                player,incident,evidence,now,source,until);
+            audit0(now,source,"SECURITY_TIMED_BAN",player,"incident="+incident+" type="+type+" until="+until+" "+evidence);
+            return new TimedBan(true,banUntil(player,now));
+        });
+    }
     public synchronized String confirmAttack(long id,String admin,String reason,long now)throws SQLException {
         return tx(()->{String subject;try(PreparedStatement p=db.prepareStatement("SELECT subject FROM incidents WHERE id=? AND state='OPEN'")){bind(p,id);try(ResultSet r=p.executeQuery()){if(!r.next())throw new IllegalArgumentException("安全事件不存在或已結案");subject=r.getString(1);}}
             try{UUID.fromString(subject);}catch(IllegalArgumentException e){throw new IllegalArgumentException("事件沒有已識別的行為者，不可封鎖");}
@@ -227,7 +256,7 @@ public final class Store implements AutoCloseable {
         });
     }
     public synchronized boolean unban(String player,String admin,String reason,long now)throws SQLException {
-        return tx(()->{boolean removed=update("DELETE FROM security_bans WHERE player=?",player)>0;if(removed)audit0(now,admin,"SECURITY_UNBAN",player,reason);return removed;});
+        return tx(()->{boolean removed=update("DELETE FROM security_bans WHERE player=?",player)>0;removed=(update("DELETE FROM security_timed_bans WHERE player=?",player)>0)||removed;if(removed)audit0(now,admin,"SECURITY_UNBAN",player,reason);return removed;});
     }
     public synchronized boolean reserveRequest(String day,int cap)throws SQLException{
         return tx(()->{update("INSERT OR IGNORE INTO usage(day) VALUES(?)",day);return update("UPDATE usage SET requests=requests+1 WHERE day=? AND requests<?",day,cap)==1;});
@@ -244,7 +273,8 @@ public final class Store implements AutoCloseable {
             // Keep whole case families if any are pending or recently created. Max configured mute is seven days.
             update("DELETE FROM cases WHERE message_id IN (SELECT message_id FROM cases GROUP BY message_id HAVING max(at)<? AND sum(CASE WHEN state='PENDING' THEN 1 ELSE 0 END)=0)",cutoff);
             update("DELETE FROM messages WHERE at<? AND NOT EXISTS (SELECT 1 FROM cases WHERE message_id=messages.id)",now-Duration.ofDays(chatDays).toMillis());
-            update("DELETE FROM incidents WHERE at<? AND NOT EXISTS (SELECT 1 FROM security_bans WHERE incident=incidents.id)",now-Duration.ofDays(securityDays).toMillis());
+            update("DELETE FROM security_timed_bans WHERE until_ms<=?",now);
+            update("DELETE FROM incidents WHERE at<? AND NOT EXISTS (SELECT 1 FROM security_bans WHERE incident=incidents.id) AND NOT EXISTS (SELECT 1 FROM security_timed_bans WHERE incident=incidents.id)",now-Duration.ofDays(securityDays).toMillis());
             update("DELETE FROM audit WHERE at<?",now-Duration.ofDays(Math.max(caseDays,securityDays)).toMillis());
             update("DELETE FROM usage WHERE day<?",Policy.day(now-Duration.ofDays(90).toMillis()));return null;
         });

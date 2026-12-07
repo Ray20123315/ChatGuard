@@ -14,6 +14,8 @@ import tw.chatguard.core.WindowLimiter;
 import tw.chatguard.core.SafetyEvidence;
 import tw.chatguard.core.RecoveryQueue;
 import tw.chatguard.core.RecoveryScope;
+import tw.chatguard.core.SecurityViolation;
+import tw.chatguard.core.Policy;
 import org.bukkit.command.CommandSender;
 import net.kyori.adventure.text.Component;
 
@@ -90,6 +92,15 @@ final class SecurityGuard implements Listener {
     boolean trustedCommand(CommandSender sender,String[] args){
         if(sender!=Bukkit.getConsoleSender()){sender.sendMessage("Local console only.");return true;}
         try{
+            if(args.length>=5&&(args[0].equals("confirm-item")||args[0].equals("confirm-lag-machine"))){
+                SecurityViolation type=args[0].equals("confirm-item")?SecurityViolation.ILLEGAL_ITEM_CREATION:SecurityViolation.LAG_MACHINE_CREATION;
+                String player=UUID.fromString(args[1]).toString(),source=args[2],eventId=UUID.fromString(args[3]).toString();
+                String detail=String.join(" ",Arrays.copyOfRange(args,4,args.length));
+                if(!g.work(()->{var result=g.store.verifiedTimedBan(player,source,eventId,type,"",detail,System.currentTimeMillis());
+                    g.main(()->{sender.sendMessage(result.fresh()?"Confirmed timed security event; active expiry="+result.until():"Duplicate security event ignored.");
+                        Player p=Bukkit.getPlayer(UUID.fromString(player));if(result.fresh()&&p!=null)p.kick(Component.text("ChatGuard：確認安全違規，已累加封禁。"));});}))sender.sendMessage("Security queue busy; no confirmed ban.");
+                return true;
+            }
             if(args.length>=5&&args[0].equals("confirm")){
                 if(!enforce)throw new IllegalStateException("security.enforce must be true");
                 String player=UUID.fromString(args[1]).toString(),source=args[2],eventId=UUID.fromString(args[3]).toString();
@@ -105,10 +116,10 @@ final class SecurityGuard implements Listener {
                 queue(k,"CONFIRMED",String.join(" ",Arrays.copyOfRange(args,4,args.length)));return true;
             }
         }catch(RuntimeException ex){sender.sendMessage("ChatGuard: "+ex.getMessage());return true;}
-        sender.sendMessage("cgsecurity confirm UUID SOURCE EVENT_UUID EVIDENCE | cgsecurity chunk WORLD X Z EVIDENCE");
+        sender.sendMessage("cgsecurity confirm|confirm-item|confirm-lag-machine UUID SOURCE EVENT_UUID EVIDENCE | cgsecurity chunk WORLD X Z EVIDENCE");
         return true;
     }
-    @EventHandler(priority=EventPriority.HIGHEST) public void preLogin(AsyncPlayerPreLoginEvent e){try{if(g.store.banned(e.getUniqueId().toString()))e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED,"ChatGuard：因確認的伺服器安全事件而封鎖，請向管理員申訴。");}catch(Exception ex){e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,"ChatGuard：無法驗證登入安全狀態，請稍後再試。");}}
+    @EventHandler(priority=EventPriority.HIGHEST) public void preLogin(AsyncPlayerPreLoginEvent e){try{long until=g.store.banUntil(e.getUniqueId().toString(),System.currentTimeMillis());if(until>0)e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED,until==Long.MAX_VALUE?"ChatGuard：安全封鎖中，請向管理員申訴。":"ChatGuard：安全封禁至 "+java.time.Instant.ofEpochMilli(until).atZone(Policy.ZONE));}catch(Exception ex){e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,"ChatGuard：無法驗證登入安全狀態，請稍後再試。");}}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void command(PlayerCommandPreprocessEvent e){Player p=e.getPlayer();String root=e.getMessage().split(" ",2)[0].toLowerCase(Locale.ROOT);if(root.equals("/cg")||root.equals("/chatguard")||root.equals("/aichatguard:chatguard")||root.equals("/aichatguard:cg")){if(guardCommandRate.hit(p.getUniqueId(),System.currentTimeMillis(),10000,12)!=WindowLimiter.Result.ALLOW)e.setCancelled(true);return;}WindowLimiter.Result r=commandRate.hit(p.getUniqueId(),System.currentTimeMillis(),10000,commands);if(r!=WindowLimiter.Result.ALLOW){if(enforce){e.setCancelled(true);if(r==WindowLimiter.Result.LIMIT)directAbuse(p,"COMMAND_RATE");}event("COMMAND_RATE",r==WindowLimiter.Result.LIMIT?p.getUniqueId().toString():"",key(p.getLocation()),r.name()+"；未保存指令內容");}}
     private boolean block(Player p,Block b){Key k=key(b);if(quarantined(k))return true;WindowLimiter.Result r=blockRate.hit(p.getUniqueId(),System.currentTimeMillis(),10000,blocks);if(r!=WindowLimiter.Result.ALLOW){if(r==WindowLimiter.Result.LIMIT)directAbuse(p,"BLOCK_ACTION_RATE");event("BLOCK_ACTION_RATE",r==WindowLimiter.Result.LIMIT?p.getUniqueId().toString():"",k,r.name()+"；非惡意證明");return enforce;}return false;}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void place(BlockPlaceEvent e){if(block(e.getPlayer(),e.getBlockPlaced()))e.setCancelled(true);}

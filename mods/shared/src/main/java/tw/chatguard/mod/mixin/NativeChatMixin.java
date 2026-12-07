@@ -2,6 +2,7 @@ package tw.chatguard.mod.mixin;
 
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.PlayerChatMessage;
+import net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;
@@ -32,6 +33,10 @@ abstract class NativeChatMixin implements NativeChatHook {
     @Inject(method="performUnsignedChatCommand",at=@At("HEAD"),cancellable=true,require=0)
     private void chatguard$command(String command,CallbackInfo ci){
         if(!NativeGuard.allowCommand(player,command))ci.cancel();
+    }
+    @Inject(method="handleSetCreativeModeSlot",at=@At("HEAD"),cancellable=true)
+    private void chatguard$creativeItem(ServerboundSetCreativeModeSlotPacket packet,CallbackInfo ci){
+        if(!NativeGuard.allowCreativeItem(player,packet.itemStack(),packet.slotNum()))ci.cancel();
     }
     @Inject(method="sendPlayerChatMessage",at=@At("TAIL"))
     private void chatguard$delivery(PlayerChatMessage message,ChatType.Bound type,CallbackInfo ci){

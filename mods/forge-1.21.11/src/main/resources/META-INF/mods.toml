@@ -3,7 +3,7 @@ loaderVersion="[61,)"
 license="All rights reserved"
 [[mods]]
 modId="chatguard"
-version="0.4.1-dev"
+version="0.4.2-dev"
 displayName="AIChatGuard"
 displayTest="IGNORE_ALL_VERSION"
 description="Server-side ChatGuard moderation adapter"

@@ -1,12 +1,12 @@
 group = 'tw.chatguard'
-version = '0.4.1-dev'
+version = '0.4.2-dev'
 def repoRoot = file('../..')
 sourceSets {
     main {
         java {
             srcDir repoRoot.toPath().resolve('src/main/java').toFile()
             srcDir '../shared/src/main/java'
-            include 'tw/chatguard/core/**', 'tw/chatguard/AiClient.java', 'tw/chatguard/NativeGuard.java', 'tw/chatguard/NativeSettings.java', 'tw/chatguard/NativeDefense.java', 'tw/chatguard/WebPanel.java', 'tw/chatguard/mod/**'
+            include 'tw/chatguard/core/**', 'tw/chatguard/AiClient.java', 'tw/chatguard/NativeGuard.java', 'tw/chatguard/NativeSettings.java', 'tw/chatguard/NativeDefense.java', 'tw/chatguard/NativeIllegalItems.java', 'tw/chatguard/WebPanel.java', 'tw/chatguard/mod/**'
         }
     }
     test {

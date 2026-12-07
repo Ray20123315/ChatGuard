@@ -15,6 +15,9 @@ permissions:
   chatguard.admin:
     description: 管理審查案件及安全事件
     default: op
+  chatguard.items.exempt:
+    description: Exemption from automatic illegal creation ban; cleanup still applies
+    default: op
   chatguard.security.exempt:
     description: Exemption from automated repeated-abuse ban (not rate limits)
     default: op

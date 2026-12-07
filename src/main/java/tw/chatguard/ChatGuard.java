@@ -45,7 +45,7 @@ public final class ChatGuard extends JavaPlugin implements Listener {
                 NetworkSession.fingerprint(settings.mode,settings.termsVersion,settings.terms,settings.points,settings.thresholds,settings.dailyCap,settings.chatDays,settings.caseDays,settings.securityDays,prompt,reviewPrompt));
             jobs=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(256),r->{Thread t=new Thread(r,"AIChatGuard-storage");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
             requests=new Semaphore(settings.concurrency,true);ai=new AiClient(store,settings.dailyCap);menus=new Menus(this);security=new SecurityGuard(this);
-            running=true;Bukkit.getPluginManager().registerEvents(this,this);Bukkit.getPluginManager().registerEvents(menus,this);Bukkit.getPluginManager().registerEvents(security,this);
+            running=true;Bukkit.getPluginManager().registerEvents(this,this);Bukkit.getPluginManager().registerEvents(menus,this);Bukkit.getPluginManager().registerEvents(security,this);Bukkit.getPluginManager().registerEvents(new IllegalItems(this),this);
             Objects.requireNonNull(getCommand("cgsecurity")).setExecutor((sender,cmd,label,args)->security.trustedCommand(sender,args));
             Objects.requireNonNull(getCommand("chatguard")).setExecutor(menus);Objects.requireNonNull(getCommand("chatguard")).setTabCompleter(menus);
             Bukkit.getScheduler().runTaskTimer(this,()->work(()->store.cleanup(System.currentTimeMillis(),settings.chatDays,settings.caseDays,settings.securityDays)),20L,20L*60*30);

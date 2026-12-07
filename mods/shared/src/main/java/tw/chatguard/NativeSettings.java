@@ -30,6 +30,8 @@ final class NativeSettings {
     final String webTokenEnv;
     final List<String> local;
     final AiClient.Provider primary, review;
+    final boolean itemsEnabled,itemsAutoBan;
+    final tw.chatguard.core.IllegalItemPolicy itemPolicy;
 
     NativeSettings(Path path) throws IOException {
         try(var in=Files.newBufferedReader(path,StandardCharsets.UTF_8)){p.load(in);}
@@ -43,6 +45,9 @@ final class NativeSettings {
         maxLength=n("chat.max-length",512,32,2048);minInterval=n("chat.min-interval-ms",700,100,10000);
         dailyCap=n("api.daily-request-limit",5000,1,1000000);
         chatDays=n("retention.chat-days",7,1,90);caseDays=n("retention.case-days",30,21,365);securityDays=n("retention.security-days",90,7,365);
+        itemsEnabled=Boolean.parseBoolean(s("items.enabled","false"));
+        itemsAutoBan=Boolean.parseBoolean(s("items.auto-ban-creation","true"));
+        itemPolicy=new tw.chatguard.core.IllegalItemPolicy(Arrays.asList(s("items.forbidden-ids",String.join(",",tw.chatguard.core.IllegalItemPolicy.DEFAULT_FORBIDDEN)).split(",")),Arrays.asList(s("items.exempt-ids","").split(",")),Boolean.parseBoolean(s("items.check-stack-size","true")),Boolean.parseBoolean(s("items.check-enchantment-level","true")));
         securityEnforce=Boolean.parseBoolean(s("security.enforce","false"));breaks=n("security.breaks-per-10s",120,10,10000);
         commandLimit=n("security.commands-per-10s",30,5,1000);
         spawnLimit=n("security.spawn-per-chunk-per-second",100,10,10000);
