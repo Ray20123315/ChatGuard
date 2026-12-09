@@ -3,7 +3,7 @@ plugins {
     id 'com.gradleup.shadow' version '9.2.2'
 }
 group = 'tw.chatguard'
-version = '0.4.3-console.1'
+version = '0.4.4-appeals.1'
 def targetMc = providers.gradleProperty('mcVersion').getOrElse('1.21.11')
 def targets = ['1.21.11': [api: '1.21.11-R0.1-SNAPSHOT', jdk: 21], '26.3': [api: '26.3.build.272-stable', jdk: 25]]
 if (!targets.containsKey(targetMc)) throw new GradleException('Unsupported mcVersion: ' + targetMc)

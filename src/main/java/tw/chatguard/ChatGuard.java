@@ -20,6 +20,7 @@ import static tw.chatguard.core.Policy.*;
 
 public final class ChatGuard extends JavaPlugin implements Listener {
     Store store; NetworkSession network; Settings settings; AiClient ai; Menus menus; SecurityGuard security; WebPanel web;
+    private WebAppealSessions webAppeals;
     private ThreadPoolExecutor jobs;
     private Semaphore requests;
     private final Set<UUID> inFlight=ConcurrentHashMap.newKeySet();
@@ -55,12 +56,65 @@ public final class ChatGuard extends JavaPlugin implements Listener {
                 Set<UUID> banned=store.bannedPlayers();
                 main(()->{for(Player p:Bukkit.getOnlinePlayers())if(banned.contains(p.getUniqueId()))p.kick(Component.text("ChatGuard：安全封鎖中"));});
             }),20L,40L);
-            if(getConfig().getBoolean("web.enabled")){try{web=new WebPanel(store,Settings.range(getConfig(),"web.port",8765,1024,65535),getConfig().getString("web.token-env","AI_CHATGUARD_WEB_TOKEN"),getLogger()::info);web.start();}catch(Exception ex){if(web!=null)web.close();web=null;getLogger().warning("Optional Web dashboard unavailable; check local port and token.");}}
+            if(getConfig().getBoolean("web.enabled")) startWebPanel(shared);
             getLogger().info("Started in "+settings.mode+"; primary configured="+settings.primary.configured()+", review configured="+settings.review.configured()+". World repair is offline and requires a separately authorized recovery supervisor.");
         }catch(Exception e){getLogger().severe("Startup failed: "+e.getClass().getSimpleName()+": check configuration/dependencies; plugin disabled.");Bukkit.getPluginManager().disablePlugin(this);}
     }
     private void saveIfAbsent(String name){if(!getDataFolder().toPath().resolve(name).toFile().exists())saveResource(name,false);}
-    @Override public void onDisable(){running=false;if(web!=null)web.close();if(jobs!=null){jobs.shutdownNow();try{jobs.awaitTermination(2,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}}if(network!=null)try{network.close();}catch(Exception ignored){}if(store!=null)try{store.close();}catch(Exception ignored){}accepted.clear();inFlight.clear();}
+    private void startWebPanel(String sharedDb) {
+        int port=Settings.range(getConfig(),"web.port",8765,1024,65535);
+        String tokenEnv=getConfig().getString("web.token-env","AI_CHATGUARD_WEB_TOKEN");
+        boolean optIn=getConfig().getBoolean("web.appeals-enabled",false);
+        if(optIn && Bukkit.getOnlineMode() && sharedDb.isBlank())
+            webAppeals=new WebAppealSessions(this::webReviewerAllowed);
+        else if(optIn)
+            getLogger().warning("Web appeals unavailable: use a standalone online-mode server with a local database.");
+        try {
+            web=webAppeals==null
+                ?new WebPanel(store,port,tokenEnv,getLogger()::info)
+                :new WebPanel(store,port,tokenEnv,getLogger()::info,webAppeals,settings.points,settings.mode);
+            web.start();
+        } catch(Exception ex){
+            if(web!=null)web.close(); web=null;
+            if(webAppeals!=null)webAppeals.clear(); webAppeals=null;
+            getLogger().warning("Optional Web dashboard unavailable; check local port and token.");
+        }
+    }
+    private boolean webReviewerAllowed(UUID id) {
+        if(!running)return false;
+        Callable<Boolean> allowed=()->{
+            Player p=Bukkit.getPlayer(id);
+            return running&&p!=null&&p.isOnline()&&p.hasPermission("chatguard.admin");
+        };
+        if(Bukkit.isPrimaryThread())try{return allowed.call();}catch(Exception ignored){return false;}
+        Future<Boolean> check=null;
+        try{
+            check=Bukkit.getScheduler().callSyncMethod(this,allowed);
+            return Boolean.TRUE.equals(check.get(1,TimeUnit.SECONDS));
+        }catch(InterruptedException interrupted){
+            Thread.currentThread().interrupt();return false;
+        }catch(Exception unavailable){return false;}
+        finally{if(check!=null&&!check.isDone())check.cancel(false);}
+    }
+    boolean webAppealsEnabled(){return running&&web!=null&&webAppeals!=null;}
+    void issueWebAppeal(Player player,boolean reviewer){
+        if(!webAppealsEnabled()){
+            tell(player,"網頁申訴未啟用；仍可用 /cg appeal 查詢或提出申訴。",NamedTextColor.YELLOW);return;
+        }
+        if(reviewer&&!player.hasPermission("chatguard.admin")){
+            tell(player,"你沒有網頁裁決權限。",NamedTextColor.RED);return;
+        }
+        String grant;
+        try{grant=webAppeals.issue(player.getUniqueId(),reviewer);}
+        catch(IllegalArgumentException|IllegalStateException unavailable){grant=null;}
+        if(grant==null||grant.isBlank()){
+            tell(player,"目前無法產生登入碼，請稍後再試。",NamedTextColor.YELLOW);return;
+        }
+        tell(player,"在 SentryBridge 私有面板貼上登入碼。約 10 分鐘有效；登出遊戲即失效。請勿轉傳。",NamedTextColor.AQUA);
+        player.sendMessage(Component.text("[點我複製"+(reviewer?"裁決":"申訴")+"登入碼]",NamedTextColor.GREEN)
+            .clickEvent(ClickEvent.copyToClipboard(grant)));
+    }
+    @Override public void onDisable(){running=false;if(webAppeals!=null)webAppeals.clear();if(web!=null)web.close();if(jobs!=null){jobs.shutdownNow();try{jobs.awaitTermination(2,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}}if(network!=null)try{network.close();}catch(Exception ignored){}if(store!=null)try{store.close();}catch(Exception ignored){}accepted.clear();inFlight.clear();}
     interface Job {void run()throws Exception;}
     interface Query<T>{T get()throws Exception;}
     void main(Runnable r){if(!running)return;try{if(Bukkit.isPrimaryThread())r.run();else Bukkit.getScheduler().runTask(this,()->{if(running)r.run();});}catch(IllegalStateException ignored){}}
@@ -71,7 +125,7 @@ public final class ChatGuard extends JavaPlugin implements Listener {
     void notifyAdmins(String message){main(()->{for(Player p:Bukkit.getOnlinePlayers())if(p.hasPermission("chatguard.admin"))tell(p,message,NamedTextColor.YELLOW);});}
     private void limitedNotice(UUID id,String text){if(noticeRate.hit(id,System.currentTimeMillis(),3000,1)==WindowLimiter.Result.ALLOW)tell(id,text,NamedTextColor.YELLOW);}
     @EventHandler public void onJoin(PlayerJoinEvent e){Player p=e.getPlayer();tell(p,"聊天可能接受第三方 AI 審查，/cg 可查看條款、紀錄、檢舉與申訴。",NamedTextColor.GRAY);String id=p.getUniqueId().toString();work(()->store.audit(System.currentTimeMillis(),id,"JOIN","",""));}
-    @EventHandler public void onQuit(PlayerQuitEvent e){String id=e.getPlayer().getUniqueId().toString();work(()->store.audit(System.currentTimeMillis(),id,"QUIT","",""));}
+    @EventHandler public void onQuit(PlayerQuitEvent e){UUID player=e.getPlayer().getUniqueId();if(webAppeals!=null)webAppeals.revoke(player);String id=player.toString();work(()->store.audit(System.currentTimeMillis(),id,"QUIT","",""));}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void chat(AsyncChatEvent e){
         if(!running){e.setCancelled(true);return;}Player player=e.getPlayer();UUID uid=player.getUniqueId();String id=uid.toString(),name=player.getName();
         // Never wait on HTTP or SQLite from a synchronous chat event.

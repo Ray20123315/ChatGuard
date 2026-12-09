@@ -168,11 +168,79 @@ public final class Store implements AutoCloseable {
         });
     }
     public synchronized long appeal(String player,long violation,long now) throws SQLException {
+        return tx(()->appeal0(player,violation,now));
+    }
+    private long appeal0(String player,long violation,long now) throws SQLException {
+        Case c=get0(violation);if(c==null||!c.subject.equals(player)||!(c.kind.equals("VIOLATION")&&c.state.equals("ACTIVE")||c.kind.equals("HOLD")&&c.state.equals("HELD")))throw new IllegalArgumentException("無可申訴案件");
+        long old=number("SELECT id FROM cases WHERE kind='APPEAL' AND parent=?",violation);if(old!=0)return old;
+        update("INSERT INTO cases(kind,message_id,actor,subject,parent,category,state,at) VALUES('APPEAL',?,?,?,?,?,'PENDING',?)",c.messageId,player,player,violation,c.category,now);
+        long id=number("SELECT last_insert_rowid()");audit0(now,player,"APPEAL",Long.toString(id),"");return id;
+    }
+    /** Only called for the explicitly enabled web appeals mode. Old stores/rows need no rewrite. */
+    public synchronized void enableWebAppeals() throws SQLException {
+        try(Statement s=db.createStatement()) {
+            s.execute("CREATE TABLE IF NOT EXISTS web_appeal_intake(case_id INTEGER PRIMARY KEY REFERENCES cases(id) ON DELETE CASCADE,reason TEXT NOT NULL CHECK(length(reason) BETWEEN 1 AND 240))");
+        }
+    }
+    public static String webReason(String value) {
+        if(value==null) throw new IllegalArgumentException("reason required");
+        String s=value.strip();
+        if(s.isEmpty() || s.length()>240 || s.codePoints().anyMatch(cp->
+              (Character.isISOControl(cp) && cp!=10 && cp!=13 && cp!=9) || (cp>=0xd800 && cp<=0xdfff)))
+            throw new IllegalArgumentException("invalid reason");
+        return s;
+    }
+    public synchronized long webAppeal(UUID who,long parent,String reason,long now) throws SQLException {
+        String actor=who.toString(), note=webReason(reason);
         return tx(()->{
-            Case c=get0(violation);if(c==null||!c.subject.equals(player)||!(c.kind.equals("VIOLATION")&&c.state.equals("ACTIVE")||c.kind.equals("HOLD")&&c.state.equals("HELD")))throw new IllegalArgumentException("無可申訴案件");
-            long old=number("SELECT id FROM cases WHERE kind='APPEAL' AND parent=?",violation);if(old!=0)return old;
-            update("INSERT INTO cases(kind,message_id,actor,subject,parent,category,state,at) VALUES('APPEAL',?,?,?,?,?,'PENDING',?)",c.messageId,player,player,violation,c.category,now);
-            long id=number("SELECT last_insert_rowid()");audit0(now,player,"APPEAL",Long.toString(id),"");return id;
+            // No information about other people's cases is returned. Same request can be retried.
+            try(PreparedStatement p=db.prepareStatement("SELECT a.id,w.reason FROM cases a LEFT JOIN web_appeal_intake w ON w.case_id=a.id WHERE a.parent=? AND a.kind='APPEAL' AND a.actor=? AND a.subject=?")){
+                bind(p,parent,actor,actor);try(ResultSet r=p.executeQuery()){if(r.next()){
+                    if(note.equals(r.getString(2))) return r.getLong(1);
+                    throw new IllegalArgumentException("unavailable");
+                }}
+            }
+            long id=appeal0(actor,parent,now);
+            update("INSERT INTO web_appeal_intake(case_id,reason) VALUES(?,?)",id,note);
+            return id;
+        });
+    }
+    public record AppealCard(long id,long parent,String kind,String state,String category,long at,
+            String reason,String decisionReason,String excerpt,boolean canDecide,String parentKind,int parentPoints,boolean parentEnforce,boolean excerptTruncated) {}
+    public record AppealView(String role,List<AppealCard> cases,List<AppealCard> eligible,
+            boolean casesTruncated,boolean eligibleTruncated) {}
+    private static final int APPEAL_WEB_LIMIT=45;
+    private List<AppealCard> webCards(String where,boolean reviewer,String actor,Object... args) throws SQLException {
+        List<AppealCard> out=new ArrayList<>();
+        // Project only what this view needs; no reporting player, prompt/model details or full messages.
+        String sql="SELECT c.id,c.parent,c.kind,c.state,c.category,c.at,COALESCE(w.reason,''),"
+            +"CASE WHEN c.kind='APPEAL' AND c.state<>'PENDING' THEN substr(c.note,1,240) ELSE '' END,"
+            +"substr(m.body,1,2048),c.subject,COALESCE(parent.kind,c.kind),COALESCE(parent.points,c.points),"
+            +"COALESCE(parent.enforce,c.enforce),length(m.body)>2048,"
+            +"(parent.kind='VIOLATION' AND parent.state='ACTIVE' OR parent.kind='HOLD' AND parent.state='HELD')"
+            +" AND parent.subject=c.subject AND parent.message_id=c.message_id "
+            +"FROM cases c JOIN messages m ON m.id=c.message_id LEFT JOIN cases parent ON parent.id=c.parent "
+            +"LEFT JOIN web_appeal_intake w ON w.case_id=c.id "+where+" LIMIT "+(APPEAL_WEB_LIMIT+1);
+        try(PreparedStatement p=db.prepareStatement(sql)){
+            bind(p,args);try(ResultSet r=p.executeQuery()){while(r.next()){
+                boolean canDecide=reviewer && r.getString(3).equals("APPEAL") && r.getString(4).equals("PENDING") && !actor.equals(r.getString(10)) && !r.getBoolean(14) && r.getBoolean(15);
+                out.add(new AppealCard(r.getLong(1),r.getLong(2),r.getString(3),r.getString(4),r.getString(5),
+                    r.getLong(6),r.getString(7),r.getString(8),r.getString(9),canDecide,r.getString(11),r.getInt(12),r.getBoolean(13),r.getBoolean(14)));
+            }}
+        }return out;
+    }
+    public synchronized AppealView webAppeals(UUID who,boolean reviewer) throws SQLException {
+        String actor=who.toString();
+        return tx(()->{
+            String order=" ORDER BY (c.state='PENDING') DESC,CASE WHEN c.state='PENDING' THEN c.id END ASC,c.id DESC";
+            var cases=reviewer ? webCards("WHERE c.kind='APPEAL'"+order,true,actor)
+                : webCards("WHERE c.kind='APPEAL' AND c.actor=? AND c.subject=?"+order,false,actor,actor,actor);
+            List<AppealCard> eligible=reviewer ? List.of() : webCards("WHERE c.subject=? AND "
+                +"((c.kind='VIOLATION' AND c.state='ACTIVE') OR (c.kind='HOLD' AND c.state='HELD')) "
+                +"AND NOT EXISTS(SELECT 1 FROM cases a WHERE a.kind='APPEAL' AND a.parent=c.id) ORDER BY c.id DESC",
+                false,actor,actor);
+            return new AppealView(reviewer?"reviewer":"player",List.copyOf(cases.subList(0,Math.min(cases.size(),APPEAL_WEB_LIMIT))),
+                List.copyOf(eligible.subList(0,Math.min(eligible.size(),APPEAL_WEB_LIMIT))),cases.size()>APPEAL_WEB_LIMIT,eligible.size()>APPEAL_WEB_LIMIT);
         });
     }
     private static final String CASE_SQL="SELECT c.*,m.body,m.initial_result,m.review_result,m.policy_id FROM cases c JOIN messages m ON m.id=c.message_id ";
@@ -184,8 +252,21 @@ public final class Store implements AutoCloseable {
     public synchronized List<Case> queue(int offset)throws SQLException{return cases("WHERE c.state='PENDING' ORDER BY c.id LIMIT 46 OFFSET ?",offset);}
     public synchronized List<Case> history(int offset)throws SQLException{return cases("ORDER BY c.id DESC LIMIT 46 OFFSET ?",offset);}
     public synchronized void resolve(long id,boolean uphold,String admin,String reason,Map<Category,Integer> points,Mode mode,long now)throws SQLException{
-        tx(()->{
+        tx(()->{resolve0(id,uphold,admin,reason,points,mode,now,false);return null;});
+    }
+    public synchronized void decideWebAppeal(UUID reviewer,long id,boolean uphold,String reason,Map<Category,Integer> points,Mode mode,long now)throws SQLException{
+        String note=webReason(reason);
+        tx(()->{resolve0(id,uphold,reviewer.toString(),note,points,mode,now,true);return null;});
+    }
+    private void resolve0(long id,boolean uphold,String admin,String reason,Map<Category,Integer> points,Mode mode,long now,boolean webOnly)throws SQLException{
+            if(webOnly && number("SELECT COUNT(*) FROM cases a JOIN cases parent ON parent.id=a.parent "
+                +"JOIN messages m ON m.id=a.message_id WHERE a.id=? AND a.kind='APPEAL' AND a.state='PENDING' "
+                +"AND a.subject<>? AND parent.subject=a.subject AND parent.message_id=a.message_id AND length(m.body)<=2048 "
+                +"AND ((parent.kind='VIOLATION' AND parent.state='ACTIVE') OR (parent.kind='HOLD' AND parent.state='HELD'))",id,admin)!=1)
+                throw new IllegalArgumentException("unavailable");
             Case c=get0(id);if(c==null)throw new IllegalArgumentException("案件不存在");
+            if(webOnly && (!"APPEAL".equals(c.kind) || !"PENDING".equals(c.state) || admin.equals(c.subject)))
+                throw new IllegalArgumentException("unavailable");
             if(c.kind.equals("VIOLATION")||c.kind.equals("HOLD")) {
                 if(uphold||!(c.state.equals("ACTIVE")||c.state.equals("HELD")))throw new IllegalArgumentException("無法撤銷");
                 revoke0(id,reason);
@@ -199,8 +280,7 @@ public final class Store implements AutoCloseable {
                 }
                 update("UPDATE cases SET state=?,note=? WHERE id=?",uphold?"UPHELD":"REVOKED",reason,id);
             }
-            audit0(now,admin,uphold?"UPHOLD":"REVOKE",Long.toString(id),reason);return null;
-        });
+            audit0(now,admin,uphold?"UPHOLD":"REVOKE",Long.toString(id),reason);
     }
     private void revoke0(long id,String reason)throws SQLException {
         update("UPDATE cases SET state='REVOKED',note=? WHERE id=? AND ((kind='VIOLATION' AND state='ACTIVE') OR (kind='HOLD' AND state='HELD'))",reason,id);

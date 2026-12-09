@@ -66,6 +66,8 @@ web:
   enabled: false
   port: 8765
   token-env: AI_CHATGUARD_WEB_TOKEN
+  # 僅限獨立 online-mode 測試服；網頁申訴預設禁止寫入。
+  appeals-enabled: false
 security:
   # 先觀察並核對閾值，啟用後本地限流和隔離。
   enforce: false

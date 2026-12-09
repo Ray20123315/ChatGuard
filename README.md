@@ -1,6 +1,6 @@
 # SentryBridge（原 ChatGuard）
 
-Purpur / Paper 的聊天審查、申訴與本地防護插件，含繁體中文自架 Web 管理台。`0.4.3-console.1` 是獨立測試候選，不是正式服升級。顯示名稱改為 SentryBridge；插件識別 `AIChatGuard`、資料目錄、`/cg`、`chatguard.*` 權限及既有設定仍相容，無須遷移資料。
+Purpur / Paper 的聊天審查、申訴與本地防護插件，含繁體中文自架 Web 管理台。`0.4.4-appeals.1` 是獨立測試候選，不是正式服升級。顯示名稱為 SentryBridge；保留插件識別 `AIChatGuard`、資料目錄、`/cg`、`chatguard.*` 權限和既有設定。
 
 ## 1. 目標及實作狀態
 
@@ -43,7 +43,7 @@ gradle clean check shadowJar -PmcVersion=1.21.11
 # gradle clean check shadowJar -PmcVersion=26.3
 ```
 
-建置成功時預期輸出：`build/libs/AIChatGuard-<mcVersion>-0.4.3-console.1.jar`（不要安裝 `-thin.jar`）。`check` 會執行核心、SQLite JDBC、網路、安全策略及 Web HTTP 行為測試；任一失敗都不可部署。
+建置成功時預期輸出：`build/libs/AIChatGuard-<mcVersion>-0.4.4-appeals.1.jar`（不要安裝 `-thin.jar`）。`check` 會執行核心、SQLite JDBC、網路、安全策略及 Web HTTP 行為測試；任一失敗都不可部署。
 
 只驗證不依賴伺服器套件的核心邏輯：
 
@@ -84,7 +84,7 @@ gradle clean check shadowJar -PmcVersion=1.21.11
 
 ### 選用 Web 面板
 
-`web.enabled: false` 預設關閉。啟用時以 `http://127.0.0.1:8765/` 開啟 SentryBridge，需伺服器程序環境變數 `AI_CHATGUARD_WEB_TOKEN`（至少 32 字元，應使用安全隨機值）。不要將它放入 URL、公開反向代理或 log。網站可查案件、歷史、安全事件與在線節點；裁決留在現有的遊戲內管理 GUI。
+`web.enabled: false` 預設關閉。啟用時以 `http://127.0.0.1:8765/` 開啟 SentryBridge，需伺服器程序環境變數 `AI_CHATGUARD_WEB_TOKEN`（至少 32 字元，應使用安全隨機值）。不要放入 URL、公開反向代理或 log。一般登入仍唯讀；要在獨立測試服開放聊天申訴與裁決，另啟用 `web.appeals-enabled` 並以角色專屬登入碼操作。[使用說明](docs/DASHBOARD.md)
 
 ### 保存與備份
 
