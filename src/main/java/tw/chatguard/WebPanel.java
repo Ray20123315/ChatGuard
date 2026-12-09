@@ -1,7 +1,6 @@
 package tw.chatguard;
 
 import com.google.gson.Gson;
-import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import java.nio.ByteBuffer;
@@ -199,12 +198,13 @@ final class WebPanel implements AutoCloseable {
         send(x,200,"application/json; charset=utf-8",jsonBytes(gson,Map.of("id",id),256));
     }
     private record Form(long id,String reason,String decision){}
+    @SuppressWarnings("deprecation") // JsonReader's non-lenient API is also available to Fabric 1.21's bundled Gson.
     private static Form readForm(byte[] bytes,boolean decision)throws IOException{
         String text=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
         long id=0;String note=null,choice=null;Set<String> seen=new HashSet<>();
         try(var r=new JsonReader(new StringReader(text))){
-            r.setStrictness(Strictness.STRICT);r.beginObject();
+            r.setLenient(false);r.beginObject();
             while(r.hasNext()){
                 String key=r.nextName();
                 if(!seen.add(key))throw new IllegalArgumentException();
