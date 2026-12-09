@@ -141,6 +141,115 @@ public final class WebPanelTest {
         }finally{for(String node:extra)s.releaseNode(node,node);}
         System.out.println("PASS: "+assertions+" total authenticated dashboard HTTP and boundary assertions");
     }
+    private static final Map<Category,Integer> APPEAL_POINTS=Map.of(Category.INSULT,2);
+    private static final java.util.function.Consumer<String> NO_LOG=ignored->{};
+    private static HttpResponse<String> post(int port,String path,String grant,String body,String origin,String type)throws Exception {
+        var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).timeout(Duration.ofSeconds(5))
+            .header("Authorization","Bearer "+grant).header("Content-Type",type);
+        if(origin!=null)b.header("Origin",origin);
+        return CLIENT.send(b.POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString());
+    }
+    private static String intake(long id,String reason){return new com.google.gson.Gson().toJson(Map.of("caseId",id,"reason",reason));}
+    private static String verdict(long id,String decision,String reason){return new com.google.gson.Gson().toJson(Map.of("caseId",id,"reason",reason,"decision",decision));}
+    private static void grantLifecycle()throws Exception{
+        var tick=new java.util.concurrent.atomic.AtomicLong(1000);
+        var allow=new java.util.concurrent.atomic.AtomicBoolean(true);
+        var g=new WebAppealSessions(id->allow.get(),tick::get);
+        var a=UUID.fromString(P1);String t=g.issue(a,true);
+        check(g.lookup("Bearer "+t).reviewer(),"reviewer granted only by issuer");
+        allow.set(false);check(g.lookup("Bearer "+t)==null,"reviewer demotion checked");
+        String player=g.issue(a,false);
+        check(g.lookup("Bearer "+t)==null&&!g.lookup("Bearer "+player).reviewer(),"one grant per identity, role replaced");
+        tick.addAndGet(WebAppealSessions.TTL_MS);
+        check(g.lookup("Bearer "+player)==null,"expires exactly at deadline");
+        for(int i=0;i<WebAppealSessions.LIMIT;i++)g.issue(new UUID(0,i),false);
+        try{g.issue(UUID.randomUUID(),false);throw new AssertionError("unbounded grants");}
+        catch(IllegalStateException expected){check(true,"bounded grant capacity");}
+        g.clear();
+        var entered=new CountDownLatch(1);var resume=new CountDownLatch(1);
+        var gate=new WebAppealSessions(id->{entered.countDown();try{return resume.await(2,TimeUnit.SECONDS);}catch(InterruptedException e){return false;}});
+        String held=gate.issue(a,true);
+        var attempt=CompletableFuture.supplyAsync(()->gate.lookup("Bearer "+held));
+        check(entered.await(2,TimeUnit.SECONDS),"permission callback reached");
+        gate.revoke(a);resume.countDown();
+        check(attempt.get(2,TimeUnit.SECONDS)==null,"revoke while main-thread permission check pending");
+    }
+    private static void appealContract(Path folder,long now)throws Exception{
+        grantLifecycle();
+        var allowed=new java.util.concurrent.atomic.AtomicBoolean(true);
+        var g=new WebAppealSessions(id->allowed.get());
+        UUID a=UUID.fromString(P1),b=UUID.fromString(P2),admin=UUID.fromString(P4);
+        Path db=folder.resolve("appeals-test.db");
+        String player=g.issue(a,false),other=g.issue(b,false),reviewer=g.issue(admin,true);
+        try(Store s=new Store(db);WebPanel web=new WebPanel(s,0,TOKEN_ENV,NO_LOG,()->now,g,APPEAL_POINTS,Policy.Mode.ENFORCE)){
+            long v=s.block(msg(P1,"Fixture","original evidence","BLOCK","INSULT",now,Set.of()),Category.INSULT,2,true,now);
+            long foreign=s.hold(msg(P2,"Fixture","separate evidence","UNAVAILABLE",null,now,Set.of()),now);
+            web.start();int port=web.boundPort();String origin="http://127.0.0.1:"+port,path="/api/appeals",dec=path+"/decision",ct="application/json";
+            check(request(port,path,null,"GET").statusCode()==401,"grant required");
+            check(request(port,path,TOKEN,"GET").statusCode()==403,"read token not an appeal session");
+            check(request(port,"/api/dashboard",player,"GET").statusCode()==401,"player cannot read admin dashboard");
+            var start=json(request(port,path,player,"GET"));
+            check(start.get("role").getAsString().equals("player")&&start.getAsJsonArray("eligible").size()==1
+                &&start.getAsJsonArray("eligible").get(0).getAsJsonObject().get("id").getAsLong()==v,"only own eligible cases");
+            String statement="local fixture statement",body=intake(v,statement);
+            check(post(port,path,TOKEN,body,origin,ct).statusCode()==403,"read-only token cannot submit");
+            check(post(port,path,player,body,null,ct).statusCode()==403,"absent Origin rejected");
+            check(post(port,path,player,body,"https://example.invalid",ct).statusCode()==403,"foreign Origin rejected");
+            check(post(port,path,player,body,origin,"text/plain").statusCode()==415,"strict media type");
+            check(post(port,path,player,"{}",origin,ct).statusCode()==400,"required fields enforced");
+            check(post(port,path,player,"{\"caseId\":1,\"caseId\":2,\"reason\":\"x\"}",origin,ct).statusCode()==400,"duplicate fields refused");
+            check(post(port,path,player,"{\"caseId\":1,\"actor\":\"other\",\"reason\":\"x\"}",origin,ct).statusCode()==400,"no client actor override");
+            check(post(port,path,player,intake(v,"a".repeat(241)),origin,ct).statusCode()==400,"bounded reason");
+            check(post(port,path,player,intake(foreign,"not mine"),origin,ct).statusCode()==409,"cannot file on other identity");
+            check(post(port,path,reviewer,body,origin,ct).statusCode()==403,"reviewer grant not a player grant");
+            var submitted=post(port,path,player,body,origin,"application/json; charset=UTF-8");
+            check(submitted.statusCode()==200,"actual intake accepted");
+            long id=json(submitted).get("id").getAsLong();
+            check(json(post(port,path,player,body,origin,ct)).get("id").getAsLong()==id,"safe exact retry");
+            check(post(port,path,player,intake(v,"changed"),origin,ct).statusCode()==409,"initial reason immutable");
+            check(json(request(port,path,other,"GET")).getAsJsonArray("cases").isEmpty(),"other player cannot list it");
+            String resolution=verdict(id,"revoke","reviewer statement");
+            check(post(port,dec,player,resolution,origin,ct).statusCode()==403,"only reviewer can decide");
+            check(post(port,dec,reviewer,verdict(v,"revoke","wrong type"),origin,ct).statusCode()==409,"cannot decide arbitrary case via web");
+            String self=g.issue(a,true);
+            check(!json(request(port,path,self,"GET")).getAsJsonArray("cases").get(0).getAsJsonObject().get("canDecide").getAsBoolean(),"cannot self-review in list");
+            check(post(port,dec,self,resolution,origin,ct).statusCode()==409,"cannot self-review on server");
+            player=g.issue(a,false);
+            check(post(port,dec,reviewer,resolution,origin,ct).statusCode()==200,"reviewer verdict through shared store");
+            check(post(port,dec,reviewer,verdict(id,"uphold","contradiction"),origin,ct).statusCode()==409,"cannot overwrite final decision");
+            check(s.get(v).state().equals("REVOKED")&&s.get(foreign).state().equals("HELD"),"verdict affects exact parent only");
+            var own=json(request(port,path,player,"GET")).getAsJsonArray("cases").get(0).getAsJsonObject();
+            check(own.get("reason").getAsString().equals(statement)&&own.get("decisionReason").getAsString().equals("reviewer statement")
+                &&own.get("state").getAsString().equals("REVOKED"),"separate intake and decision survive");
+            check(!own.has("actor")&&!own.has("subject")&&!own.has("policy")&&!own.has("initial")&&!own.has("review"),"minimal projected DTO");
+            check(!own.get("canDecide").getAsBoolean()&&own.get("parentKind").getAsString().equals("VIOLATION")
+                &&own.get("parentPoints").getAsInt()==2&&own.get("parentEnforce").getAsBoolean(),"parent consequence shown");
+            long longCase=s.hold(msg(P1,"Fixture","e".repeat(2049),"UNAVAILABLE",null,now,Set.of()),now);
+            long cut=s.webAppeal(a,longCase,"large evidence",now);
+            var first=json(request(port,path,reviewer,"GET")).getAsJsonArray("cases").get(0).getAsJsonObject();
+            check(first.get("id").getAsLong()==cut&&first.get("excerptTruncated").getAsBoolean()&&!first.get("canDecide").getAsBoolean(),"truncated evidence prevents UI action");
+            check(post(port,dec,reviewer,verdict(cut,"uphold","invalid from partial"),origin,ct).statusCode()==409,"truncated evidence prevents server verdict");
+            allowed.set(false);
+            check(request(port,path,reviewer,"GET").statusCode()==401,"live reviewer authorization rechecked");
+            allowed.set(true);
+            long contest=s.appeal(P2,foreign,now);
+            try(Store otherStore=new Store(db)){
+                CountDownLatch go=new CountDownLatch(1);
+                var game=CompletableFuture.supplyAsync(()->{try{go.await();otherStore.resolve(contest,true,P3,"game",APPEAL_POINTS,Policy.Mode.ENFORCE,now);return true;}
+                    catch(IllegalArgumentException e){return false;}catch(Exception e){throw new CompletionException(e);}});
+                var panel=CompletableFuture.supplyAsync(()->{try{go.await();var rsp=post(port,dec,reviewer,verdict(contest,"revoke","web"),origin,ct);if(rsp.statusCode()==409)return false;
+                    if(rsp.statusCode()!=200)throw new AssertionError("unexpected status");return true;}catch(Exception e){throw new CompletionException(e);}});
+                go.countDown();
+                check(game.get(8,TimeUnit.SECONDS)^panel.get(8,TimeUnit.SECONDS),"only one racing game/web verdict commits");
+            }
+            g.revoke(a);check(request(port,path,player,"GET").statusCode()==401,"logout immediately prevents new requests");
+            try(Store reopened=new Store(db)){
+                var saved=reopened.webAppeals(a,false).cases().stream().filter(c->c.id()==id).findFirst().orElseThrow();
+                check(saved.reason().equals(statement)&&saved.decisionReason().equals("reviewer statement"),"saved status/reasons survive new DB connection");
+            }
+        }
+        System.out.println("PASS: "+assertions+" total dashboard and appeals assertions");
+    }
     public static void main(String[] args)throws Exception{
         if(TOKEN==null||TOKEN.length()<32)throw new IllegalStateException("test token missing");
         Class.forName("org.sqlite.JDBC");
@@ -151,13 +260,23 @@ public final class WebPanelTest {
             seed(s,now);
             register(s,now);
             panel.start();int port=panel.boundPort();contract(port,now);securityContract(s,port,now);
+            check(request(port,"/api/appeals",TOKEN,"GET").statusCode()==404,"optional appeal routes disabled by default");
+            check(request(port,"/api/appeals",TOKEN,"POST").statusCode()==405,"default still read-only");
+            appealContract(dir,now);
             if(Arrays.asList(args).contains("--browser")){
+              var grants=new WebAppealSessions(id->id.toString().equals(P4));
+              try(var browserPanel=new WebPanel(s,0,TOKEN_ENV,NO_LOG,()->now,grants,APPEAL_POINTS,Policy.Mode.ENFORCE)){
+                browserPanel.start();
+
                 ProcessBuilder pb=new ProcessBuilder("python3","tools/web/browser_test.py");
-                pb.environment().put("CHATGUARD_TEST_URL","http://127.0.0.1:"+port);
+                pb.environment().put("CHATGUARD_TEST_URL","http://127.0.0.1:"+browserPanel.boundPort());
+                pb.environment().put("CHATGUARD_WEB_TEST_PLAYER",grants.issue(UUID.fromString(P3),false));
+                pb.environment().put("CHATGUARD_WEB_TEST_REVIEWER",grants.issue(UUID.fromString(P4),true));
                 pb.environment().put(TOKEN_ENV,TOKEN);
                 Process p=pb.inheritIO().start();
                 if(!p.waitFor(180,TimeUnit.SECONDS)){p.destroyForcibly();throw new AssertionError("browser test timed out");}
                 check(p.exitValue()==0,"browser integration");
+              }
             }
         }finally{try(var paths=Files.walk(dir)){for(Path p:paths.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }

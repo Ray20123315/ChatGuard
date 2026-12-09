@@ -33,7 +33,7 @@
       <div class="login-copy">
         <div class="eyebrow"><span class="dot"></span> LOCAL ADMINISTRATION</div>
         <h1>伺服器營運<br><span>管理中心</span></h1>
-        <p>登入後查看待複核案件、近期安全事件與節點心跳。這裡只讀取紀錄；不會執行處罰或修改世界。</p>
+        <p>登入後查看待複核案件、近期安全事件與節點心跳。營運總覽維持唯讀；申訴在獨立授權的工作區處理。</p>
       </div>
       <div class="login-features">
         <div><svg><use href="#i-chat"/></svg><span><strong>聊天紀律</strong><small>審查統計與案件追蹤</small></span></div>
@@ -47,14 +47,25 @@
         <div class="login-lock"><svg><use href="#i-lock"/></svg></div>
         <div class="eyebrow muted">ADMIN ACCESS</div>
         <h2 id="login-heading">登入管理中心</h2>
-        <p class="muted">使用伺服器配置的管理 Token 驗證身分。</p>
+        <p class="muted">選擇入口，使用對應憑證。兩種授權不互通。</p>
+        <div class="access-switch" role="group" aria-label="選擇登入入口">
+          <button type="button" id="access-reader" aria-pressed="true">營運總覽</button>
+          <button type="button" id="access-appeal" aria-pressed="false">申訴工作區</button>
+        </div>
         <form id="login-form" method="post" autocomplete="off">
           <label for="token">管理 Token</label>
           <div class="input-wrap"><svg><use href="#i-key"/></svg><input id="token" type="password" autocomplete="off" spellcheck="false" required placeholder="輸入管理 Token"></div>
           <button id="login-button" class="primary" type="submit">安全登入 <svg><use href="#i-arrow"/></svg></button>
           <p id="login-status" class="form-status" role="status" aria-live="polite"></p>
         </form>
-        <div class="security-note"><svg><use href="#i-shield"/></svg><div><strong>本機連線・唯讀模式</strong><p>Token 僅保留於目前頁面記憶體，不寫入瀏覽器儲存空間。案件裁決仍使用遊戲內管理 GUI。</p></div></div>
+        <form id="grant-form" method="post" autocomplete="off" hidden>
+          <label for="grant">遊戲內核發的申訴憑證</label>
+          <p class="grant-help">玩家使用 <code>/cg webappeal</code>；複核員使用 <code>/cg webreview</code>。不要在群聊分享憑證。</p>
+          <div class="input-wrap"><svg><use href="#i-key"/></svg><input id="grant" type="password" autocomplete="off" spellcheck="false" required placeholder="貼上短效憑證"></div>
+          <button id="grant-submit" class="primary" type="submit">進入申訴工作區 <svg><use href="#i-arrow"/></svg></button>
+          <p id="grant-status" class="form-status" role="status" aria-live="polite"></p>
+        </form>
+        <div class="security-note"><svg><use href="#i-shield"/></svg><div><strong>獨立授權・本機服務</strong><p>憑證只留在這個分頁的記憶體。總覽 Token 不能提交或裁決申訴。</p></div></div>
       </div>
       <p class="login-caption">LOCALHOST ONLY <span>·</span> ASIA / TAIPEI</p>
     </div>
@@ -73,6 +84,7 @@
         <button data-view="network" class="nav-item"><svg><use href="#i-network"/></svg><span>跨服狀態</span></button>
         <button data-view="api" class="nav-item"><svg><use href="#i-pulse"/></svg><span>API 使用量</span></button>
       </nav>
+      <button type="button" id="open-appeal-login" class="nav-item appeal-gate"><svg><use href="#i-key"/></svg><span>切換至申訴入口</span></button>
     </div>
     <div class="side-footer">
       <div class="side-status"><span class="dot"></span><div><strong>本機管理面板</strong><small>唯讀 · 已驗證連線</small></div></div>
@@ -132,7 +144,7 @@
           <div class="panel-head"><div><h2>案件紀錄</h2><p id="case-count">—</p></div><span class="tag">唯讀</span></div>
           <div class="toolbar"><div class="filter-group" role="group" aria-label="案件範圍"><button class="filter active" data-case-scope="pending" aria-pressed="true">待複核</button><button class="filter" data-case-scope="history" aria-pressed="false">近期歷史</button></div><div class="table-filters"><div class="input-wrap search"><svg><use href="#i-search"/></svg><input id="case-search" type="search" placeholder="篩選已載入案件" aria-label="搜尋案件"></div><select id="case-kind" aria-label="案件類型"><option value="">所有類型</option><option value="REPORT">檢舉</option><option value="APPEAL">申訴</option><option value="VIOLATION">違規</option><option value="HOLD">暫停發送</option></select></div></div>
           <div id="case-table" class="table-wrap"></div>
-          <p class="table-foot">僅搜尋已載入的清單，每份最多 46 筆。查看案件詳情不會改變狀態；裁決請使用遊戲內 /cg。</p>
+          <p class="table-foot">僅搜尋已載入的清單，每份最多 46 筆。查看案件詳情不會改變狀態；處理申訴請切換到申訴入口，另行登入。</p>
         </article>
       </section>
       <section id="view-security" class="view" hidden aria-label="安全事件">
@@ -149,6 +161,44 @@
     </div>
   </main>
 </div>
+<main id="appeal-app" class="appeal-workspace" hidden aria-labelledby="ap-heading">
+  <header class="ap-mast"><div class="brand"><div class="brand-mark"><svg><use href="#i-shield"/></svg></div><div><strong>SentryBridge</strong><small>APPEALS / 申訴工作區</small></div></div>
+    <div class="ap-tools"><button type="button" id="ap-refresh" class="secondary"><svg><use href="#i-refresh"/></svg><span>更新</span></button><button type="button" id="ap-lock" class="secondary"><svg><use href="#i-lock"/></svg><span>鎖定</span></button></div>
+  </header>
+  <div class="ap-content">
+    <section class="ap-hero"><div><div class="eyebrow">CASEWORK &nbsp; / &nbsp; APPEALS</div><h1 id="ap-heading" tabindex="-1">申訴工作區</h1><p id="ap-intro"></p></div>
+      <div class="ap-badge"><svg><use href="#i-key"/></svg><span id="ap-role"></span></div>
+    </section>
+    <p id="ap-status" class="ap-feedback" role="status" aria-live="polite"></p>
+    <div class="ap-columns">
+      <section class="panel ap-inbox" aria-labelledby="ap-inbox-title">
+        <div class="eyebrow muted">CASE INDEX</div><div class="ap-panel-title"><h2 id="ap-inbox-title">申訴紀錄</h2><span id="ap-count" class="tag"></span></div>
+        <div class="filter-group" role="group" aria-label="申訴狀態"><button type="button" class="filter active" data-ap-filter="all" aria-pressed="true">全部</button><button type="button" class="filter" data-ap-filter="pending" aria-pressed="false">待審</button><button type="button" class="filter" data-ap-filter="closed" aria-pressed="false">已裁決</button></div>
+        <div id="ap-records" aria-label="已載入的申訴"></div>
+      </section>
+      <div class="ap-working">
+        <section class="panel" id="ap-detail-panel" aria-labelledby="ap-detail-title"><div class="eyebrow muted">CASE FILE</div><h2 id="ap-detail-title" tabindex="-1">案件內容</h2><div id="ap-file"></div>
+          <form id="ap-review-form" hidden autocomplete="off">
+            <label for="ap-verdict">處理決定</label><select id="ap-verdict" required><option value="">選擇決定</option><option value="uphold">維持原判</option><option value="revoke">撤銷原判</option></select>
+            <label for="ap-review-note">裁決理由</label><textarea id="ap-review-note" required rows="3" placeholder="說明依據；理由會提供給申訴人。"></textarea>
+            <button class="primary" type="submit">預覽裁決</button>
+          </form>
+        </section>
+        <section id="ap-create" class="panel" hidden aria-labelledby="ap-create-title"><div class="eyebrow muted">NEW APPEAL</div><h2 id="ap-create-title">提出申訴</h2>
+          <form id="ap-create-form" autocomplete="off"><label for="ap-case">選擇自己的原案件</label><select id="ap-case" required></select>
+            <label for="ap-reason">申訴理由</label><textarea id="ap-reason" rows="3" required placeholder="描述要複核的事實，請勿填寫聯絡方式或憑證。"></textarea>
+            <button id="ap-preview" class="primary" type="submit">預覽申訴</button></form>
+          <p id="ap-eligible-note" class="table-foot"></p>
+        </section>
+      </div>
+    </div>
+    <footer class="workspace-footer"><span>SentryBridge · 申訴工作區</span><span>Asia/Taipei · 以伺服器回執為準</span></footer>
+  </div>
+</main>
+<dialog id="ap-confirm" aria-labelledby="ap-confirm-title" aria-describedby="ap-confirm-copy">
+  <div class="eyebrow">CONFIRMATION</div><h2 id="ap-confirm-title">送出前確認</h2><p id="ap-confirm-copy"></p>
+  <p id="ap-confirm-reason"></p><div class="ap-dialog-actions"><button type="button" id="ap-cancel" class="secondary" autofocus>返回編輯</button><button type="button" id="ap-send" class="primary">確認送出</button></div>
+</dialog>
 <dialog id="detail" aria-labelledby="detail-title">
   <div class="detail-head"><div><div class="eyebrow muted" id="detail-label">RECORD DETAILS</div><h2 id="detail-title">紀錄詳情</h2></div><button id="detail-close" type="button" class="icon-button" aria-label="關閉詳情" autofocus>關閉<svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
   <div id="detail-body" tabindex="0" aria-label="可捲動的紀錄內容"></div>

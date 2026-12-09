@@ -188,5 +188,100 @@ with sync_playwright() as p:
     page.keyboard.press("Escape")
     expect(page.locator("#detail")).to_be_hidden()
     expect(page.locator("#detail-body")).to_be_empty()
-    mobile.close();browser.close()
+    mobile.close()
+
+    # Real, independent grants are created by WebPanelTest in a temporary DB.
+    # No fallback to mock credentials, routes or expected-success payloads.
+    player_token=os.environ["CHATGUARD_WEB_TEST_PLAYER"]
+    reviewer_token=os.environ["CHATGUARD_WEB_TEST_REVIEWER"]
+    ui=browser.new_context(viewport={"width":390,"height":844},device_scale_factor=1,
+                           is_mobile=True,has_touch=True,locale="zh-TW",reduced_motion="reduce")
+    page=ui.new_page()
+    page.on("pageerror",lambda err:errors.append(str(err)))
+    page.on("request",lambda req:external.append(req.url) if urlsplit(req.url).netloc not in ("",urlsplit(BASE).netloc) else None)
+    page.goto(BASE,wait_until="networkidle")
+    login(page)
+    expect(page.locator("#ap-review-form")).to_be_hidden()
+    expect(page.locator("#ap-create-form")).to_be_hidden()
+    page.locator("#open-appeal-login").click()
+    expect(page.locator("#app")).to_be_hidden()
+    expect(page.locator("#recent-cases")).to_be_empty()
+    def grant_auth(credential,role):
+        page.locator("#access-appeal").click()
+        page.locator("#grant").fill(credential)
+        page.locator("#grant-submit").click()
+        expect(page.locator("#ap-role")).to_contain_text(role)
+        expect(page.locator("#app")).to_be_hidden()
+        expect(page.locator("#grant")).to_have_value("")
+        fit(page)
+    grant_auth(player_token,"玩家")
+    expect(page.locator("#ap-review-form")).to_be_hidden()
+    assert page.locator(".ap-hero").evaluate("e=>getComputedStyle(e).animationDuration==='0s'")
+    ids=[]
+    for seq in (1,2):
+        target_id=page.locator("#ap-case option").nth(1).get_attribute("value")
+        page.locator("#ap-case").select_option(target_id)
+        page.locator("#ap-reason").fill("合成申訴理由 "+str(seq))
+        with page.expect_response(lambda r:r.url.endswith("/api/appeals") and r.request.method=="GET"):
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(page.locator("#ap-reason")).to_be_focused()
+        expect(page.locator("#ap-reason")).to_have_value("合成申訴理由 "+str(seq))
+        page.locator("#ap-preview").click()
+        expect(page.locator("#ap-confirm-copy")).to_contain_text("#"+target_id)
+        page.locator("#ap-cancel").click()
+        expect(page.locator("#ap-reason")).to_have_value("合成申訴理由 "+str(seq))
+        page.locator("#ap-preview").click()
+        page.locator("#ap-send").click()
+        expect(page.locator("#ap-status")).to_contain_text("已確認收到申訴 #")
+        appeal_id=page.locator("#ap-detail-title").inner_text().split("#")[1]
+        assert appeal_id not in ids
+        ids.append(appeal_id)
+        expect(page.locator("#ap-file")).to_contain_text("合成申訴理由 "+str(seq))
+        expect(page.locator("#ap-case option[value='"+target_id+"']")).to_have_count(0)
+    capture(page,"10-player-appeals.png",full=True)
+    page.locator("#ap-lock").click()
+    expect(page.locator("#ap-records")).to_be_empty()
+    expect(page.locator("#ap-file")).to_be_empty()
+    expect(page.locator("#ap-reason")).to_have_value("")
+    grant_auth(reviewer_token,"複核員")
+    expect(page.locator("#ap-create")).to_be_hidden()
+    page.set_viewport_size({"width":320,"height":740});fit(page)
+    for i,decision in enumerate(("uphold","revoke")):
+        row=page.locator("[data-ap-id='"+ids[i]+"']")
+        row.focus();page.keyboard.press("Enter")
+        expect(page.locator("#ap-detail-title")).to_be_focused()
+        expect(page.locator("#ap-file")).to_contain_text("合成申訴理由 "+str(i+1))
+        page.locator("#ap-verdict").select_option(decision)
+        page.locator("#ap-review-note").fill("獨立複核紀錄 "+str(i+1))
+        page.locator("#ap-review-form button[type=submit]").click()
+        expect(page.locator("#ap-confirm-title")).to_have_text("確認裁決")
+        expect(page.locator("#ap-confirm-copy")).to_contain_text("維持原判" if i==0 else "撤銷原判")
+        fit(page);rect=page.locator("#ap-confirm").bounding_box()
+        assert rect["x"]>=8 and rect["x"]+rect["width"]<=312,rect
+        if i==0:
+            capture(page,"11-review-confirm-320.png")
+        page.locator("#ap-send").click()
+        expect(page.locator("#ap-status")).to_contain_text("已確認裁決")
+        expect(page.locator("#ap-file")).to_contain_text("獨立複核紀錄 "+str(i+1))
+        expect(page.locator("#ap-review-form")).to_be_hidden()
+        fit(page)
+    page.locator("#ap-lock").click();grant_auth(player_token,"玩家")
+    page.locator("[data-ap-filter=closed]").click()
+    for i,case_id in enumerate(ids):
+        page.locator("[data-ap-id='"+case_id+"']").click()
+        expect(page.locator("#ap-file .status-pill")).to_have_text("維持原判" if i==0 else "已撤銷")
+        expect(page.locator("#ap-file")).to_contain_text("獨立複核紀錄 "+str(i+1))
+    # Server grant expiry must clear both the view and the credential from the page.
+    page.route("**/api/appeals",lambda route:route.fulfill(status=401,body="expired"))
+    page.locator("#ap-refresh").click()
+    expect(page.locator("#appeal-app")).to_be_hidden()
+    expect(page.locator("#ap-records")).to_be_empty()
+    expect(page.locator("#ap-file")).to_be_empty()
+    assert page.evaluate("localStorage.length===0 && sessionStorage.length===0 && document.cookie===''")
+    assert all(x not in page.content() for x in (player_token,reviewer_token,TOKEN))
+    assert not errors,errors
+    assert not external,external
+    ui.close();browser.close()
 print("PASS: real WebPanel browser login, triage shortcuts, filtering, reachable modal actions, XSS, stale/truncated snapshots, authorization, lock, 320px and 390px mobile")
+
+print("PASS: separate grants, direct player appeal, read-back receipt, cancel, independent reviewer uphold/revoke, player result, expiry, keyboard focus, 320/390px, reduced motion")
