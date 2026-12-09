@@ -1,0 +1,35 @@
+name: Verify isolated Network Core lab
+
+on:
+  push:
+    paths: ['tools/network-lab/**', '.github/workflows/network-lab.yml']
+  pull_request:
+    paths: ['tools/network-lab/**', '.github/workflows/network-lab.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test standalone SQLite contract
+        run: python3 -B tools/network-lab/run_lab.py --tests-only
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.1.0'
+          cache-disabled: true
+      - name: Test Java contract on the same synthetic storage format
+        run: gradle --no-daemon -p tools/network-lab check

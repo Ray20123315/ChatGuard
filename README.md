@@ -51,6 +51,10 @@ gradle clean check shadowJar -PmcVersion=1.21.11
 ./scripts/test-core.sh
 ```
 
+### 分服處罰與對局結算（隔離測試）
+
+[Network Core 離線測試區](tools/network-lab/README.md) 使用虛構玩家與道具驗證分服處罰、舊案試算與重複結算。這不是伺服器外掛，不改變現行登入、跨服封禁或資料庫，也不可拿來遷移正式資料。
+
 此交付環境無 Gradle、Paper API、SQLite JDBC，嘗試連線 Paper Maven repository 時 DNS 解析失敗。未建立可安裝的 JAR。
 
 ## 3. 測試服安裝與設定
