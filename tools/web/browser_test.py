@@ -24,7 +24,7 @@ def fit(page):
     assert abs(dims["x"])<=1 and abs(dims["left"])<=1,("viewport panned",dims)
 
 def capture(page,name,full=False):
-    shot=page.screenshot(path=str(OUT/name),full_page=full)
+    shot=page.screenshot(path=str(OUT/name),full_page=full,animations="disabled")
     width=struct.unpack(">I",shot[16:20])[0]  # PNG IHDR; test deviceScaleFactor=1
     assert width==page.viewport_size["width"],("unexpected bitmap width",name,width,page.viewport_size)
     fit(page)
