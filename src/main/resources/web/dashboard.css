@@ -23,3 +23,22 @@
   .table-wrap td:last-child button{width:100%;min-height:40px;background:#202020;border:1px solid #3c4b4d;border-radius:7px;padding:7px 10px;color:var(--cyan)}
 }
 @media(max-width:360px){.table-wrap tbody tr{padding:11px;gap:10px}.table-wrap td{font-size:11px}}
+
+/* Shift handover: shortcuts select the matching, bounded server snapshot. */
+.shift-panel{display:grid;grid-template-columns:minmax(140px,1fr) minmax(0,3fr);align-items:center;gap:20px;border-color:#365154}
+.shift-heading h2{margin:3px 0 4px;font-size:19px}.shift-heading p{color:var(--muted);font-size:12px}
+.shift-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.shift-link{min-width:0;min-height:56px;padding:10px 12px;border:1px solid var(--border);background:#131819;color:var(--text);border-radius:8px;text-align:left;white-space:normal;justify-content:flex-start}
+.shift-link:hover{border-color:var(--cyan)}.shift-link>span{min-width:0;flex:1}.shift-link strong,.shift-link small{display:block}.shift-link small{font-size:10px;color:var(--muted)}.shift-link strong{font-size:13px}.shift-link b{color:var(--amber);font:600 16px var(--mono)}.shift-link svg{width:15px;height:15px;color:var(--cyan)}
+@media(max-width:1180px){.shift-panel{grid-template-columns:1fr;gap:12px}}
+@media(max-width:600px){.shift-links{grid-template-columns:1fr}.shift-link{min-height:45px}.shift-link>span{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.shift-link strong{order:-1}.shift-heading p{margin-top:4px}}
+
+/* Keep the title and a real, reachable close target out of the scroll surface.
+   Only record content scrolls on short or narrow screens. */
+#detail[open]{display:flex;flex-direction:column;inset:0;margin:auto;height:fit-content;max-height:min(85dvh,760px);max-width:calc(100vw - 24px);overflow:hidden;padding:0}
+#detail .detail-head{flex:none;align-items:center;padding:14px 18px;margin:0}.detail-head>div{min-width:0;overflow-wrap:anywhere}
+#detail-close{flex:0 0 auto;width:auto;min-width:70px;min-height:44px;position:relative;z-index:1;touch-action:manipulation}
+#detail-close svg{pointer-events:none;width:16px;height:16px}
+#detail-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 18px}
+#detail>.table-foot{flex:none;padding:9px 18px;border-top:1px solid var(--border);margin:0}#detail .detail-fields{margin-top:14px}#detail .detail-section:last-child{margin-bottom:14px}
+@media(max-width:600px){#detail[open]{max-height:calc(100dvh - 24px)}#detail .detail-head h2{font-size:19px}}

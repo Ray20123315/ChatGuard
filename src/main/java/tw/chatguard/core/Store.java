@@ -12,12 +12,30 @@ public final class Store implements AutoCloseable {
     public record Case(long id,String kind,String messageId,String actor,String subject,long parent,String category,int points,boolean enforce,String state,long at,String note,String text,String initial,String review,String policy) {}
     public record Incident(long id,String type,String subject,String location,String detail,long at,String state) {}
     public record Stats(long messages,long blocked,long uncertain,long pending,long requests,long errors,long inputTokens,long outputTokens,double estimatedUsd) {}
-    public record NetworkView(List<String> readyNodes) {}
+    public static final int WEB_NODE_LIMIT = 128;
+    public record NetworkView(List<String> readyNodes, boolean truncated) {
+        public NetworkView(List<String> readyNodes) { this(readyNodes, false); }
+    }
+    /** Display-only cap. Never use this subset for routing or enforcement. */
+    public synchronized NetworkView dashboardNetwork(long now) throws SQLException {
+        List<String> nodes=new ArrayList<>();
+        try(PreparedStatement p=db.prepareStatement(
+                "SELECT node FROM network_nodes WHERE expires>? ORDER BY node LIMIT ?")) {
+            bind(p,now,WEB_NODE_LIMIT+1);
+            try(ResultSet rows=p.executeQuery()) {
+                while(rows.next()) {
+                    if(nodes.size()==WEB_NODE_LIMIT) return new NetworkView(List.copyOf(nodes),true);
+                    nodes.add(rows.getString(1));
+                }
+            }
+        }
+        return new NetworkView(List.copyOf(nodes), false);
+    }
     public record Dashboard(long generatedAt,Stats stats,List<Case> cases,List<Case> history,List<Incident> incidents,NetworkView network) {}
     /** Bounded, transaction-consistent snapshot; no network or rendering inside the transaction. */
     public synchronized Dashboard dashboard(long now)throws SQLException{
         return tx(()->new Dashboard(now,stats(now),queue(0),history(0),incidents(),
-            new NetworkView(readyNodes(now).stream().sorted().toList())));
+            dashboardNetwork(now)));
     }
     private final Connection db;
     public Store(Path file) throws SQLException {

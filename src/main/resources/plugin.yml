@@ -2,7 +2,7 @@ name: AIChatGuard
 version: '${pluginVersion}'
 main: tw.chatguard.ChatGuard
 api-version: '${mcVersion}'
-description: Chat moderation and conservative local server protection
+description: SentryBridge（原 ChatGuard）聊天管理與本機伺服器保護
 commands:
   chatguard:
     description: 聊天管理中心
