@@ -1,0 +1,36 @@
+// Standalone test build. Never included by the Minecraft/Velocity Gradle projects.
+plugins { id 'base' }
+
+repositories { mavenCentral() }
+configurations { labJars { canBeConsumed = false; canBeResolved = true; transitive = false } }
+dependencies {
+    labJars 'org.xerial:sqlite-jdbc:3.49.1.0'
+    labJars 'com.google.code.gson:gson:2.12.1'
+    labJars 'org.slf4j:slf4j-api:2.0.17'
+}
+def digests = [
+    'sqlite-jdbc-3.49.1.0.jar':'5c8609d2ca341deb8c6f71778974b5ba4995c7d32d7c7c89d9392a3e72c39291',
+    'gson-2.12.1.jar':'ebee13d5fb7477cd7f1cc010e0c356df8ca80709715248da97f79e35ccb4fbec',
+    'slf4j-api-2.0.17.jar':'7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832'
+]
+tasks.register('jvmContract', Exec) {
+    workingDir projectDir
+    doFirst {
+        def jars = configurations.labJars.files
+        if (jars.collect { it.name }.toSet() != digests.keySet())
+            throw new GradleException('Unexpected lab classpath')
+        jars.each { f ->
+            def h=java.security.MessageDigest.getInstance('SHA-256')
+            f.withInputStream { stream ->
+                byte[] buf=new byte[65536]
+                int count
+                while ((count=stream.read(buf)) != -1) { h.update(buf,0,count) }
+            }
+            if (h.digest().encodeHex().toString() != digests[f.name])
+                throw new GradleException("Wrong SHA-256 for ${f.name}")
+        }
+        commandLine(project.findProperty('python') ?: 'python3', '-B','test_jvm.py',
+                    '--classpath',configurations.labJars.asPath)
+    }
+}
+tasks.named('check') { dependsOn 'jvmContract' }
