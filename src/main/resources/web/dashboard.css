@@ -42,3 +42,15 @@
 #detail-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 18px}
 #detail>.table-foot{flex:none;padding:9px 18px;border-top:1px solid var(--border);margin:0}#detail .detail-fields{margin-top:14px}#detail .detail-section:last-child{margin-bottom:14px}
 @media(max-width:600px){#detail[open]{max-height:calc(100dvh - 24px)}#detail .detail-head h2{font-size:19px}}
+
+/* A 1fr auto minimum can adopt the navigation's entire intrinsic width,
+   expanding the mobile layout viewport and panning native dialogs off-centre. */
+@media(max-width:900px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .sidebar,.side-body,#nav{min-width:0;max-width:100%}
+}
+@media(max-width:600px){
+  #nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}
+  #nav .nav-item{min-width:0;width:100%;padding:6px;gap:4px;font-size:11px}
+  #nav .nav-item svg{width:14px;height:14px}
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Playwright tests against a real loopback WebPanel and synthetic SQLite rows."""
 import os
+import struct
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
@@ -11,12 +12,30 @@ OUT=Path("build/dashboard-preview")
 OUT.mkdir(parents=True,exist_ok=True)
 
 def fit(page):
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),"horizontal page overflow"
+    expected=page.viewport_size["width"]
+    dims=page.evaluate("""() => ({
+        inner:innerWidth, client:document.documentElement.clientWidth,
+        scroll:document.documentElement.scrollWidth, body:document.body.scrollWidth,
+        visible:visualViewport.width, left:visualViewport.offsetLeft, x:scrollX
+    })""")
+    for key in ("inner","client","visible"):
+        assert abs(dims[key]-expected)<=1,("viewport inflation",expected,dims)
+    assert max(dims["scroll"],dims["body"])<=expected+1,("horizontal page overflow",expected,dims)
+    assert abs(dims["x"])<=1 and abs(dims["left"])<=1,("viewport panned",dims)
+
+def capture(page,name,full=False):
+    shot=page.screenshot(path=str(OUT/name),full_page=full)
+    width=struct.unpack(">I",shot[16:20])[0]  # PNG IHDR; test deviceScaleFactor=1
+    assert width==page.viewport_size["width"],("unexpected bitmap width",name,width,page.viewport_size)
+    fit(page)
 
 def close_detail(page):
     """A normal pointer click must work even at the bottom of a long record."""
     expect(page.locator("#detail")).to_be_visible()
     page.locator("#detail-body").evaluate("el => {el.scrollTop=el.scrollHeight}")
+    fit(page)
+    rect=page.locator("#detail").bounding_box()
+    assert rect["x"]>=8 and rect["x"]+rect["width"]<=page.viewport_size["width"]-8,("dialog clipped",rect,page.viewport_size)
     close=page.get_by_role("button",name="關閉詳情")
     expect(close).to_be_in_viewport()
     close.click()  # Never force or synthesize: a real user must hit the button.
@@ -42,7 +61,7 @@ with sync_playwright() as p:
     expect(page).to_have_title("SentryBridge · 管理中心")
     expect(page.locator("#login .brand")).to_contain_text("原 ChatGuard")
     fit(page)
-    page.screenshot(path=str(OUT/"01-login.png"),full_page=True)
+    capture(page,"01-login.png",full=True)
     page.locator("#token").fill("invalid-token")
     page.locator("#login-button").click()
     expect(page.locator("#login-status")).to_contain_text("Token 無效")
@@ -57,7 +76,7 @@ with sync_playwright() as p:
     assert page.evaluate("localStorage.length===0 && sessionStorage.length===0 && document.cookie===''")
     assert page.evaluate("Array.from(document.querySelectorAll('progress')).reduce((n,x)=>n+x.value,0)===1284")
     fit(page)
-    page.screenshot(path=str(OUT/"02-overview.png"),full_page=True)
+    capture(page,"02-overview.png",full=True)
     expect(page.locator("#shift-pending")).to_have_text("6")
     expect(page.locator("#shift-open")).to_have_text("3")
     page.locator("#go-open").click()
@@ -80,19 +99,19 @@ with sync_playwright() as p:
     expect(page.locator("#detail-body")).to_contain_text("<img src=x onerror=")
     assert page.locator("#detail-body img").count()==0
     assert page.evaluate("window.__chatguardXss === undefined")
-    page.screenshot(path=str(OUT/"04-case-detail.png"))
+    capture(page,"04-case-detail.png")
     close_detail(page)
     page.locator("#case-search").fill("")
     page.locator('[data-case-scope="history"]').click()
     expect(page.locator("#case-table tbody tr")).to_have_count(46)
     page.locator('[data-case-scope="pending"]').click()
-    page.screenshot(path=str(OUT/"03-cases.png"),full_page=True)
+    capture(page,"03-cases.png",full=True)
     page.locator('[data-view="security"]').click()
     page.locator("#incident-state").select_option("CONFIRMED")
     expect(page.locator("#incident-table tbody tr")).to_have_count(1)
     page.locator("#incident-state").select_option("")
     expect(page.locator("#incident-table tbody tr")).to_have_count(4)
-    page.screenshot(path=str(OUT/"05-security.png"),full_page=True)
+    capture(page,"05-security.png",full=True)
     page.locator('[data-view="network"]').click()
     expect(page.locator("#node-list .node-card")).to_have_count(4)
     def capped_old_snapshot(route):
@@ -142,17 +161,17 @@ with sync_playwright() as p:
     page=mobile.new_page()
     page.goto(BASE,wait_until="networkidle")
     fit(page)
-    page.screenshot(path=str(OUT/"06-mobile-login.png"),full_page=True)
+    capture(page,"06-mobile-login.png",full=True)
     login(page);fit(page)
-    page.screenshot(path=str(OUT/"07-mobile-overview.png"),full_page=True)
+    capture(page,"07-mobile-overview.png",full=True)
     page.locator('[data-view="cases"]').click();fit(page)
     expect(page.locator("#case-table tbody tr")).to_have_count(6)
     assert page.locator("#case-table").evaluate("el=>el.scrollWidth<=el.clientWidth+1"),"mobile case list overflow"
-    page.screenshot(path=str(OUT/"08-mobile-cases.png"),full_page=True)
+    capture(page,"08-mobile-cases.png",full=True)
     page.locator("#case-table button").first.click()
     expect(page.locator("#detail")).to_be_visible()
     fit(page)
-    page.screenshot(path=str(OUT/"09-mobile-case-detail.png"))
+    capture(page,"09-mobile-case-detail.png")
     close_detail(page)
     page.locator('[data-view="security"]').click()
     assert page.locator("#incident-table").evaluate("el=>el.scrollWidth<=el.clientWidth+1"),"mobile incident list overflow"
