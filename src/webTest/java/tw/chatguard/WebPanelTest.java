@@ -95,6 +95,52 @@ public final class WebPanelTest {
         check(!root.body().contains(TOKEN)&&!response.body().contains(TOKEN),"no credential in responses");
         System.out.println("PASS: "+assertions+" authenticated dashboard HTTP assertions");
     }
+    private static HttpResponse<String> withHeaders(int port,String path,String body,String... headers)throws Exception{
+        HttpRequest.Builder b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).timeout(Duration.ofSeconds(5));
+        b.headers(headers);
+        return CLIENT.send(b.method("GET",body.isEmpty()?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body)).build(),
+            HttpResponse.BodyHandlers.ofString());
+    }
+    private static void securityContract(Store s,int port,long now)throws Exception{
+        String url="http://127.0.0.1:"+port;
+        check(withHeaders(port,"/api/network","","Authorization","Bearer "+TOKEN,"Origin",url,"Sec-Fetch-Site","same-origin").statusCode()==200,"same-origin web client");
+        var foreign=withHeaders(port,"/api/network","","Authorization","Bearer "+TOKEN,"Origin","https://example.invalid");
+        check(foreign.statusCode()==403,"wrong browser origin denied");
+        check(!foreign.headers().firstValue("Access-Control-Allow-Origin").isPresent()
+            &&foreign.headers().firstValue("Cache-Control").orElse("").equals("no-store"),"private rejection not cacheable or CORS-readable");
+        check(withHeaders(port,"/api/network","","Authorization","Bearer "+TOKEN,"Sec-Fetch-Site","cross-site").statusCode()==403,"cross-site browser denied");
+        check(withHeaders(port,"/api/network?view=default","","Authorization","Bearer "+TOKEN).statusCode()==400,"query parameters not accepted");
+        check(withHeaders(port,"/api/network","not-used","Authorization","Bearer "+TOKEN).statusCode()==400,"GET body not accepted");
+        var duplicate=withHeaders(port,"/api/network","","Authorization","Bearer "+TOKEN,"Authorization","Bearer "+TOKEN);
+        check(duplicate.statusCode()==401,"ambiguous credentials refused");
+        check(duplicate.headers().firstValue("WWW-Authenticate").orElse("").startsWith("Bearer"),"standard auth challenge");
+        check(!duplicate.body().contains(TOKEN),"error response does not echo credential");
+        check(request(port,"/api/network",TOKEN,"PATCH").statusCode()==405,"no management mutation route");
+        var gson=new com.google.gson.Gson();
+        check(WebPanel.jsonBytes(gson,"測",5).length==5,"UTF-8 boundary measured in bytes");
+        try {WebPanel.jsonBytes(gson,"測",4);throw new AssertionError("JSON should exceed byte cap");}
+        catch(java.io.IOException|com.google.gson.JsonIOException expected){check(true,"over-budget JSON rejected before success");}
+
+        // The limited display query must not truncate the gameplay/operational node registry.
+        List<String> extra=new ArrayList<>();
+        try{
+            for(int i=NODES.size();i<Store.WEB_NODE_LIMIT;i++){
+                String name=String.format(Locale.ROOT,"web-fixture-%03d",i);
+                if(!s.registerNode(name,name,"fixture-policy",now)) throw new AssertionError("node collision");
+                extra.add(name);
+            }
+            var exact=json(request(port,"/api/network",TOKEN,"GET"));
+            check(exact.getAsJsonArray("readyNodes").size()==Store.WEB_NODE_LIMIT&&!exact.get("truncated").getAsBoolean(),"exactly at display cap");
+            String last="web-fixture-last";
+            if(!s.registerNode(last,last,"fixture-policy",now)) throw new AssertionError("node collision");
+            extra.add(last);
+            var bounded=json(request(port,"/api/network",TOKEN,"GET"));
+            check(bounded.getAsJsonArray("readyNodes").size()==Store.WEB_NODE_LIMIT&&bounded.get("truncated").getAsBoolean(),"bounded list with explicit truncation");
+            check(bounded.equals(json(request(port,"/api/dashboard",TOKEN,"GET")).getAsJsonObject("network")),"both endpoints use identical bounded view");
+            check(s.readyNodes(now).size()==Store.WEB_NODE_LIMIT+1,"operational registry unaffected");
+        }finally{for(String node:extra)s.releaseNode(node,node);}
+        System.out.println("PASS: "+assertions+" total authenticated dashboard HTTP and boundary assertions");
+    }
     public static void main(String[] args)throws Exception{
         if(TOKEN==null||TOKEN.length()<32)throw new IllegalStateException("test token missing");
         Class.forName("org.sqlite.JDBC");
@@ -104,7 +150,7 @@ public final class WebPanelTest {
         try(Store s=new Store(dir.resolve("fixture.db"));WebPanel panel=new WebPanel(s,0,TOKEN_ENV,System.out::println,()->now)){
             seed(s,now);
             register(s,now);
-            panel.start();int port=panel.boundPort();contract(port,now);
+            panel.start();int port=panel.boundPort();contract(port,now);securityContract(s,port,now);
             if(Arrays.asList(args).contains("--browser")){
                 ProcessBuilder pb=new ProcessBuilder("python3","tools/web/browser_test.py");
                 pb.environment().put("CHATGUARD_TEST_URL","http://127.0.0.1:"+port);

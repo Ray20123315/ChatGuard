@@ -3,7 +3,7 @@ plugins {
     id 'com.gradleup.shadow' version '9.2.2'
 }
 group = 'tw.chatguard'
-version = '0.4.2-dev'
+version = '0.4.3-console.1'
 def targetMc = providers.gradleProperty('mcVersion').getOrElse('1.21.11')
 def targets = ['1.21.11': [api: '1.21.11-R0.1-SNAPSHOT', jdk: 21], '26.3': [api: '26.3.build.272-stable', jdk: 25]]
 if (!targets.containsKey(targetMc)) throw new GradleException('Unsupported mcVersion: ' + targetMc)
@@ -20,7 +20,7 @@ repositories {
 }
 dependencies {
     compileOnly "io.papermc.paper:paper-api:${target.api}"
-    implementation('org.xerial:sqlite-jdbc:3.49.1.0') { exclude group: 'org.slf4j', module: 'slf4j-api' }
+    implementation('org.xerial:sqlite-jdbc:3.53.4.0') { exclude group: 'org.slf4j', module: 'slf4j-api' }
     implementation 'com.google.code.gson:gson:2.12.1'
     compileOnly 'org.slf4j:slf4j-api:2.0.17'
     testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.17'

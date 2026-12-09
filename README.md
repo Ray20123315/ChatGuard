@@ -1,10 +1,10 @@
-# AIChatGuard 0.2.0-dev
+# SentryBridge（原 ChatGuard）
 
-Purpur / Paper 聊天管理與本地安全防護插件的第一個開發版本。臺灣繁體中文介面。此交付為**原始碼工程，不是已編譯或經真實伺服器驗證的 JAR**。
+Purpur / Paper 的聊天審查、申訴與本地防護插件，含繁體中文自架 Web 管理台。`0.4.3-console.1` 是獨立測試候選，不是正式服升級。顯示名稱改為 SentryBridge；插件識別 `AIChatGuard`、資料目錄、`/cg`、`chatguard.*` 權限及既有設定仍相容，無須遷移資料。
 
 ## 1. 目標及實作狀態
 
-目標 Purpur 1.21.11（Java 21）及 26.3（Java 25），以 Paper API 分別建置，Gradle 9.1.0。實際伺服器 Java、既有聊天與領地插件仍待確認。兩個 JAR 尚未通過 API 編譯或實機驗證。勿直接將本開發版用於正式伺服器。
+目標 Purpur 1.21.11（Java 21）及 26.3（Java 25），以 Paper API 分別建置，Gradle 9.1.0。既有 `v0.4.2-dev` 預發版與此候選分開。實際伺服器 Java、既有聊天與領地插件仍待確認；勿直接將本候選用於正式伺服器。
 
 | 已寫入原始碼 | 實作說明 |
 |---|---|
@@ -29,7 +29,7 @@ Purpur / Paper 聊天管理與本地安全防護插件的第一個開發版本�
 - `/msg`、`/tell`、其他插件自行發送的聊天或跨服頻道不保證經過 AsyncChatEvent；需要核對實際插件。最終 viewers 是事件提供的接收者集合，不等於客戶端已收到；若另有插件在 HIGHEST 後改寫或取消事件，可能影響審查及紀錄。不得宣稱已相容所有聊天插件或 Signed Chat 路徑。
 - 兩模型未配置、未比較實際價格與準確率，亦未執行外部 AI API 或 Cloudflare 配置；模型國別及使用地區授權須由部署者依服務商規範驗證。未配置 API 時 OBSERVE 不提供 AI 保障，PROTECT/ENFORCE 則暫不發送未確認訊息。
 - 本地安全閾值需要實測。區塊隔離僅保護出生點範圍，尚未整合領地保護插件。預設 `security.enforce: false`，勿未經測試直接啟用。
-- 真實 Paper API 編譯、SQLite JDBC 執行、遊戲內 GUI、實際網路及負載測試未執行。完整 Gradle 構建必須成功並完成隔離測試服驗證，才能標記可安裝。
+- CI 或本機建置不等於實際遊戲服驗證。候選須另外測試遊戲內 GUI、與其他插件的相容性、網路與負載後，才可部署到正式服。
 
 ## 2. 建置
 
@@ -43,7 +43,7 @@ gradle clean check shadowJar -PmcVersion=1.21.11
 # gradle clean check shadowJar -PmcVersion=26.3
 ```
 
-建置成功時預期輸出：`build/libs/AIChatGuard-<mcVersion>-0.2.0-dev.jar`（不要安裝 `-thin.jar`）。`check` 會執行 `CoreTest` 和實際 SQLite JDBC 的 `StoreTest`；任一失敗都不可部署。
+建置成功時預期輸出：`build/libs/AIChatGuard-<mcVersion>-0.4.3-console.1.jar`（不要安裝 `-thin.jar`）。`check` 會執行核心、SQLite JDBC、網路、安全策略及 Web HTTP 行為測試；任一失敗都不可部署。
 
 只驗證不依賴伺服器套件的核心邏輯：
 
@@ -51,7 +51,7 @@ gradle clean check shadowJar -PmcVersion=1.21.11
 ./scripts/test-core.sh
 ```
 
-此交付環境無 Gradle、Paper API、SQLite JDBC，嘗試連線 Paper Maven repository 時 DNS 解析失敗。未建立可安裝的 JAR。
+另外可執行 `gradle webPreview -PmcVersion=1.21.11` 驗證合成資料的管理台流程；依賴及啟用方式見 [Web 管理中心](docs/DASHBOARD.md)。
 
 ## 3. 測試服安裝與設定
 
@@ -84,11 +84,13 @@ gradle clean check shadowJar -PmcVersion=1.21.11
 
 ### 選用 Web 面板
 
-`web.enabled: false` 預設關閉。啟用時只綁定 `127.0.0.1:8765`，需伺服器程序環境變數 `AI_CHATGUARD_WEB_TOKEN`（至少 32 字元，應使用安全隨機值）。不要將它放入 URL、公開反向代理或 log。本版只讀，裁決須回到遊戲內管理 GUI。
+`web.enabled: false` 預設關閉。啟用時以 `http://127.0.0.1:8765/` 開啟 SentryBridge，需伺服器程序環境變數 `AI_CHATGUARD_WEB_TOKEN`（至少 32 字元，應使用安全隨機值）。不要將它放入 URL、公開反向代理或 log。網站可查案件、歷史、安全事件與在線節點；裁決留在現有的遊戲內管理 GUI。
 
 ### 保存與備份
 
 一般聊天 7 天、結案紀錄 30 天、安全事件 90 天為預設；待裁決案件及有效封鎖的關聯事件保留至處置，非隨週一重置清除。SQLite WAL 模式下不能在運行中只複製 `.db` 當作完整備份；停止伺服器後備份整個 `plugins/AIChatGuard/`，或使用合適的 SQLite 線上備份工具。插件自己的資料庫備份**不是世界區塊備份**。
+
+本次只將 Paper／Purpur 根工程的 SQLite JDBC 更新至 3.53.4.0，包含上游 WAL 修正；不改資料表或資料目錄，不代表 Fabric、Forge 或 Velocity 的打包依賴也已升級。多臺伺服器仍不可直接共用同一 SQLite 檔。
 
 ## 4. 正式上線前驗證 Gate
 

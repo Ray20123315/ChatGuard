@@ -1,11 +1,26 @@
-# Web 管理中心
+# SentryBridge Web 管理中心（原 ChatGuard）
 
-This is a self-contained, read-only local dashboard for Purpur, Fabric and Forge.
-Enable the existing optional web setting and set the configured token environment
-variable (at least 32 characters). The listener still binds only 127.0.0.1 and
-validates Host. Use localhost with the configured port (or an authorized SSH
-local port forwarding setup using the corresponding Host). Do not expose the
-listener or token to the public Internet.
+This is the plugin's self-hosted, read-only dashboard. The Paper/Purpur
+candidate packages the website in its JAR so it uses the real plugin data
+without a second identity service, database, or hosted copy of player records.
+The compatible plugin ID, config location and permissions are unchanged.
+
+## 開啟網站
+
+1. Start with an isolated Paper/Purpur test server and leave the production
+   plugin unchanged. In `plugins/AIChatGuard/config.yml`, set `web.enabled: true`.
+2. Inject a strong, randomly generated token of at least 32 characters into
+   the server process via `AI_CHATGUARD_WEB_TOKEN` (or the variable named by
+   `web.token-env`). Restart the test process. The token must not appear in
+   source control, URLs, shell history, or screenshots.
+3. On that host, open `http://127.0.0.1:8765/` (or the configured port), enter
+   the token and choose 登入管理中心. When finished, choose 鎖定 to clear the page.
+
+The listener binds only `127.0.0.1` and checks the Host header. For authorized
+remote maintenance use a private SSH local port forward with the same port
+on both sides, not public DNS or a public reverse proxy. The token permits
+read access to case data; give it only to authorized administrators. No site
+hosting is required, and the production port should not be published.
 
 The frontend is packaged in web/index.html, web/dashboard.css and web/dashboard.js.
 No CDN, fonts, third-party tracking, localStorage, cookies, or external requests.
@@ -15,8 +30,9 @@ policy and exact host check. CSP now allows only same-origin JS and CSS.
 
 The dashboard uses authenticated /api/dashboard, a bounded transaction-consistent snapshot of stats, queue, history, incidents and ready nodes. Existing /api/stats, /api/cases, /api/history, /api/incidents and /api/network remain available. Stats count observed rule hits as well as actual
 blocks, not just violations. Queue and history return at most 46 records each;
-incidents return at most 45. Network lists only registered, nonexpired heartbeat
-leases, not a full roster or runtime performance guarantee. The browser filters
+incidents return at most 45. Network lists up to 128 registered, nonexpired heartbeat
+leases, not a full roster or runtime performance guarantee. A truncated list
+does not represent an exact total. The browser filters
 the returned records locally; it does not claim to search the full database.
 Costs are estimates based on configured rates. Empty values and failed requests
 do not become fabricated statistics. Automatic refresh is every 30 seconds when
